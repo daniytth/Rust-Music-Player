@@ -80,7 +80,7 @@ jobs:
             Windows: run the `.exe` installer.
             macOS: open the `.dmg` and drag the app to Applications. If Gatekeeper blocks it, right-click the app → Open.
             Linux: install the `.deb`, `.rpm`, or use the `.AppImage`.
-          releaseDraft: true
+          releaseDraft: false
           prerelease: false
           includeUpdaterJson: true
           args: ${{ matrix.args }}
