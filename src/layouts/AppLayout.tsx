@@ -1,4 +1,5 @@
 import { NavLink, Route, Routes } from "react-router-dom";
+import TitleBar from "../components/TitleBar";
 import PlaybackBar from "../components/PlaybackBar";
 import HomePage from "../pages/HomePage";
 import LibraryPage from "../pages/LibraryPage";
@@ -10,62 +11,103 @@ import DownloadsPage from "../pages/DownloadsPage";
 import SettingsPage from "../pages/SettingsPage";
 
 const NAV = [
-  { to: "/",          label: "Home" },
-  { to: "/library",   label: "Library" },
-  { to: "/playlists", label: "Playlists" },
-  { to: "/search",    label: "Search" },
-  { to: "/lyrics",    label: "Lyrics" },
-  { to: "/downloads", label: "Downloads" },
-  { to: "/settings",  label: "Settings" },
+  { to: "/", label: "Home", icon: "🏠" },
+  { to: "/library", label: "Library", icon: "📚" },
+  { to: "/playlists", label: "Playlists", icon: "📋" },
+  { to: "/search", label: "Search", icon: "🔍" },
+  { to: "/lyrics", label: "Lyrics", icon: "🎤" },
+  { to: "/downloads", label: "Downloads", icon: "⬇️" },
+  { to: "/settings", label: "Settings", icon: "⚙️" },
 ];
 
 export default function AppLayout() {
   return (
     <div className="app-layout">
+      <TitleBar />
+
       <nav className="nav-rail" aria-label="Primary">
-        {NAV.map(n => (
-          <NavLink key={n.to} to={n.to} end={n.to === "/"}>{n.label}</NavLink>
+        {NAV.map((n) => (
+          <NavLink key={n.to} to={n.to} end={n.to === "/"}>
+            <span className="nav-icon" aria-hidden="true">
+              {n.icon}
+            </span>
+            <span className="nav-label">{n.label}</span>
+          </NavLink>
         ))}
       </nav>
+
       <main className="app-main">
         <Routes>
-          <Route path="/"          element={<HomePage />} />
-          <Route path="/library"   element={<LibraryPage />} />
+          <Route path="/" element={<HomePage />} />
+          <Route path="/library" element={<LibraryPage />} />
           <Route path="/playlists" element={<PlaylistsPage />} />
           <Route path="/playlists/:id" element={<PlaylistDetailPage />} />
-          <Route path="/search"    element={<SearchPage />} />
-          <Route path="/lyrics"    element={<LyricsPage />} />
+          <Route path="/search" element={<SearchPage />} />
+          <Route path="/lyrics" element={<LyricsPage />} />
           <Route path="/downloads" element={<DownloadsPage />} />
-          <Route path="/settings"  element={<SettingsPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
         </Routes>
       </main>
+
       <PlaybackBar />
+
       <style>{`
         .app-layout {
           display: grid;
-          grid-template-columns: 200px 1fr;
-          grid-template-rows: 1fr 84px;
-          grid-template-areas: "nav main" "bar bar";
+          grid-template-columns: 220px 1fr;
+          grid-template-rows: var(--md-titlebar-height) 1fr 84px;
+          grid-template-areas:
+            "titlebar titlebar"
+            "nav      main"
+            "bar      bar";
           height: 100vh;
+          overflow: hidden;
         }
         .nav-rail {
           grid-area: nav;
-          padding: var(--md-space-4);
+          padding: var(--md-space-3) var(--md-space-2);
           border-right: 1px solid var(--md-surface-variant);
-          display: flex; flex-direction: column; gap: var(--md-space-1);
+          display: flex;
+          flex-direction: column;
+          gap: 2px;
+          overflow-y: auto;
         }
         .nav-rail a {
-          text-decoration: none; color: var(--md-on-surface-variant);
-          padding: var(--md-space-2) var(--md-space-3);
-          border-radius: var(--md-radius-full);
-          transition: background var(--md-dur-short) var(--md-ease-standard);
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          text-decoration: none;
+          color: var(--md-on-surface-variant);
+          padding: 10px 14px;
+          border-radius: var(--md-radius-sm);
+          font-size: 14px;
+          font-weight: 500;
+          transition: background var(--md-dur-short) var(--md-ease-standard),
+                      color var(--md-dur-short) var(--md-ease-standard);
         }
-        .nav-rail a:hover { background: var(--md-surface-variant); }
+        .nav-rail a:hover {
+          background: color-mix(in srgb, currentColor 8%, transparent);
+        }
         .nav-rail a.active {
           background: var(--md-primary-container);
           color: var(--md-on-primary-container);
         }
-        .app-main { grid-area: main; overflow: auto; padding: var(--md-space-5); }
+        .nav-icon {
+          font-size: 16px;
+          width: 20px;
+          text-align: center;
+          flex-shrink: 0;
+        }
+        .nav-label {
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+        .app-main {
+          grid-area: main;
+          overflow: auto;
+          padding: var(--md-space-5);
+        }
       `}</style>
     </div>
   );

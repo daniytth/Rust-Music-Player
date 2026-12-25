@@ -17,7 +17,8 @@
         "height": 800,
         "minWidth": 900,
         "minHeight": 600,
-        "resizable": true
+        "resizable": true,
+        "decorations": false
       }
     ],
     "security": {
@@ -41,13 +42,10 @@
     "copyright": "Copyright © 2025",
     "category": "Music",
     "shortDescription": "Desktop music player with lyrics, downloads, and Discord Rich Presence.",
-    "longDescription": "A cross-platform desktop music player with local library management, synchronized lyrics via LRCLib, YouTube search, a download manager supporting direct HTTP/HTTPS and yt-dlp, and Discord Rich Presence.",
+    "longDescription": "A cross-platform desktop music player with local library management, synchronized lyrics, online providers, YouTube search, a download manager supporting direct HTTP/HTTPS and yt-dlp, and Discord Rich Presence.",
     "windows": {
       "webviewInstallMode": {
         "type": "downloadBootstrapper"
-      },
-      "wix": {
-        "language": ["en-US", "hu-HU"]
       },
       "nsis": {
         "installMode": "currentUser",

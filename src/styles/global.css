@@ -1,20 +1,190 @@
-* { box-sizing: border-box; }
-html, body, #root { height: 100%; margin: 0; }
+* {
+  box-sizing: border-box;
+}
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
 body {
   background: var(--md-surface);
   color: var(--md-on-surface);
   font: var(--md-type-body);
   font-family: var(--md-font-family);
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overflow: hidden;
 }
+
+/* ---- Buttons ---- */
+
 button {
   font: inherit;
   color: inherit;
   background: transparent;
   border: none;
   cursor: pointer;
-  border-radius: var(--md-radius-full);
-  transition: background var(--md-dur-short) var(--md-ease-standard);
+  border-radius: var(--md-radius-sm);
+  padding: 6px 12px;
+  transition:
+    background var(--md-dur-short) var(--md-ease-standard),
+    transform var(--md-dur-short) var(--md-ease-standard),
+    color var(--md-dur-short) var(--md-ease-standard);
+  white-space: nowrap;
 }
-button:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
-button:focus-visible { outline: 2px solid var(--md-primary); outline-offset: 2px; }
+button:hover:not(:disabled) {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+button:active:not(:disabled) {
+  background: color-mix(in srgb, currentColor 18%, transparent);
+  transform: scale(0.98);
+}
+button:focus-visible {
+  outline: 2px solid var(--md-primary);
+  outline-offset: 2px;
+}
+button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* ---- Inputs ---- */
+
+input:not([type="range"]):not([type="checkbox"]):not([type="radio"]),
+select,
+textarea {
+  padding: 8px 12px;
+  border-radius: var(--md-radius-sm);
+  border: 1px solid var(--md-outline);
+  background: var(--md-surface);
+  color: var(--md-on-surface);
+  font: var(--md-type-body);
+  font-family: inherit;
+  transition:
+    border-color var(--md-dur-short) var(--md-ease-standard),
+    box-shadow var(--md-dur-short) var(--md-ease-standard);
+}
+input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):focus,
+select:focus,
+textarea:focus {
+  outline: none;
+  border-color: var(--md-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--md-primary) 25%, transparent);
+}
+input::placeholder,
+textarea::placeholder {
+  color: var(--md-on-surface-variant);
+  opacity: 0.7;
+}
+
+input[type="range"] {
+  accent-color: var(--md-primary);
+}
+
+input[type="checkbox"] {
+  accent-color: var(--md-primary);
+  cursor: pointer;
+}
+
+/* ---- Links ---- */
+
+a {
+  color: var(--md-primary);
+  text-decoration: none;
+  transition: opacity var(--md-dur-short) var(--md-ease-standard);
+}
+a:hover {
+  opacity: 0.85;
+  text-decoration: underline;
+}
+
+/* ---- Code ---- */
+
+code,
+pre {
+  font-family: var(--md-font-mono);
+  font-size: 0.9em;
+}
+
+/* ---- Typography defaults ---- */
+
+h1 {
+  font: var(--md-type-headline);
+  margin: 0 0 var(--md-space-4) 0;
+}
+h2 {
+  font: var(--md-type-title);
+  margin: var(--md-space-5) 0 var(--md-space-3) 0;
+}
+h3 {
+  font: 500 1rem/1.4 var(--md-font-family);
+  margin: var(--md-space-4) 0 var(--md-space-2) 0;
+}
+p {
+  margin: 0 0 var(--md-space-3) 0;
+  line-height: 1.6;
+}
+
+/* ---- Custom title bar ---- */
+
+.titlebar {
+  grid-area: titlebar;
+  display: flex;
+  align-items: stretch;
+  height: var(--md-titlebar-height);
+  background: var(--md-surface);
+  border-bottom: 1px solid var(--md-surface-variant);
+  user-select: none;
+  -webkit-user-select: none;
+  flex-shrink: 0;
+}
+
+.titlebar-drag {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 12px;
+  min-width: 0;
+}
+
+.titlebar-icon {
+  color: var(--md-primary);
+  flex-shrink: 0;
+}
+
+.titlebar-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--md-on-surface-variant);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.titlebar-controls {
+  display: flex;
+  flex-shrink: 0;
+}
+
+.titlebar-btn {
+  width: 46px;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0;
+  padding: 0;
+  color: var(--md-on-surface-variant);
+}
+
+.titlebar-btn:hover:not(:disabled) {
+  background: var(--md-surface-variant);
+}
+
+.titlebar-btn-close:hover:not(:disabled) {
+  background: #e81123;
+  color: #ffffff;
+}
