@@ -1,35 +1,37 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": [
-    "config:recommended",
-    "group:allNonMajor"
-  ],
+  "extends": ["config:recommended", "group:allNonMajor"],
   "schedule": ["every weekend"],
   "timezone": "Europe/Budapest",
   "packageRules": [
     {
-      "description": "Rust deps with breaking changes in minor bumps — pin to current minor",
+      "description": "Rust 0.x deps break on minor bumps, stay on current minor",
       "matchManagers": ["cargo"],
-      "matchPackageNames": ["rodio", "lofty"],
-      "allowedVersions": "<current-minor+0.1>"
+      "matchPackageNames": ["rodio", "lofty", "rusqlite", "reqwest", "rand"],
+      "matchUpdateTypes": ["major", "minor"],
+      "enabled": false
     },
     {
-      "description": "Rust deps with breaking changes in major bumps — pin to current major",
+      "description": "Tauri crates: stay on current major",
       "matchManagers": ["cargo"],
-      "matchPackageNames": [
-        "tauri", "tauri-build", "tauri-plugin-dialog",
-        "rusqlite", "reqwest", "rand"
-      ],
-      "allowedVersions": "<current-major+1>"
+      "matchPackageNames": ["tauri", "tauri-build", "tauri-plugin-dialog"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
     },
     {
-      "description": "Frontend deps with breaking changes — pin to current major",
+      "description": "Frontend deps: stay on current major",
       "matchManagers": ["npm"],
       "matchPackageNames": [
-        "react", "react-dom", "react-router-dom", "zustand",
-        "@tauri-apps/api", "@tauri-apps/cli", "@tauri-apps/plugin-dialog"
+        "react",
+        "react-dom",
+        "react-router-dom",
+        "zustand",
+        "@tauri-apps/api",
+        "@tauri-apps/cli",
+        "@tauri-apps/plugin-dialog"
       ],
-      "allowedVersions": "<current-major+1>"
+      "matchUpdateTypes": ["major"],
+      "enabled": false
     },
     {
       "description": "Do not auto-merge anything",

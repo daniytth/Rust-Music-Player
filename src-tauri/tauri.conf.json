@@ -46,6 +46,9 @@
       "webviewInstallMode": {
         "type": "downloadBootstrapper"
       },
+      "wix": {
+        "language": ["en-US", "hu-HU"]
+      },
       "nsis": {
         "installMode": "currentUser",
         "languages": ["English", "Hungarian"]
