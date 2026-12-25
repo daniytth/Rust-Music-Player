@@ -50,8 +50,8 @@ jobs:
           workspaces: "./src-tauri -> target"
 
       # Yarn 4 (package.json "packageManager")
-      # - name: Enable Corepack
-      #   run: corepack enable
+      - name: Enable Corepack
+        run: corepack enable
 
       - name: Install Node.js
         uses: actions/setup-node@v4
