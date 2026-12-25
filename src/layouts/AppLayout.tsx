@@ -1,4 +1,14 @@
 import { NavLink, Route, Routes } from "react-router-dom";
+import type { IconType } from "react-icons";
+import {
+  MdHome,
+  MdLibraryMusic,
+  MdQueueMusic,
+  MdSearch,
+  MdMic,
+  MdDownload,
+  MdSettings,
+} from "react-icons/md";
 import TitleBar from "../components/TitleBar";
 import PlaybackBar from "../components/PlaybackBar";
 import HomePage from "../pages/HomePage";
@@ -10,14 +20,14 @@ import LyricsPage from "../pages/LyricsPage";
 import DownloadsPage from "../pages/DownloadsPage";
 import SettingsPage from "../pages/SettingsPage";
 
-const NAV = [
-  { to: "/", label: "Home", icon: "🏠" },
-  { to: "/library", label: "Library", icon: "📚" },
-  { to: "/playlists", label: "Playlists", icon: "📋" },
-  { to: "/search", label: "Search", icon: "🔍" },
-  { to: "/lyrics", label: "Lyrics", icon: "🎤" },
-  { to: "/downloads", label: "Downloads", icon: "⬇️" },
-  { to: "/settings", label: "Settings", icon: "⚙️" },
+const NAV: { to: string; label: string; Icon: IconType }[] = [
+  { to: "/", label: "Home", Icon: MdHome },
+  { to: "/library", label: "Library", Icon: MdLibraryMusic },
+  { to: "/playlists", label: "Playlists", Icon: MdQueueMusic },
+  { to: "/search", label: "Search", Icon: MdSearch },
+  { to: "/lyrics", label: "Lyrics", Icon: MdMic },
+  { to: "/downloads", label: "Downloads", Icon: MdDownload },
+  { to: "/settings", label: "Settings", Icon: MdSettings },
 ];
 
 export default function AppLayout() {
@@ -26,12 +36,10 @@ export default function AppLayout() {
       <TitleBar />
 
       <nav className="nav-rail" aria-label="Primary">
-        {NAV.map((n) => (
-          <NavLink key={n.to} to={n.to} end={n.to === "/"}>
-            <span className="nav-icon" aria-hidden="true">
-              {n.icon}
-            </span>
-            <span className="nav-label">{n.label}</span>
+        {NAV.map(({ to, label, Icon }) => (
+          <NavLink key={to} to={to} end={to === "/"}>
+            <Icon className="nav-icon" size={20} aria-hidden />
+            <span className="nav-label">{label}</span>
           </NavLink>
         ))}
       </nav>
@@ -93,9 +101,6 @@ export default function AppLayout() {
           color: var(--md-on-primary-container);
         }
         .nav-icon {
-          font-size: 16px;
-          width: 20px;
-          text-align: center;
           flex-shrink: 0;
         }
         .nav-label {
