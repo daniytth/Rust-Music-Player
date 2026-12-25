@@ -27,17 +27,16 @@
         "enable": true,
         "scope": ["$APPDATA/**"]
       }
-    },
-
-    "plugins": {
-      "updater": {
-        "active": true,
-        "dialog": false,
-        "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDk4OTAzOUFGREJDQkJDOTQKUldTVXZNdmJyem1RbUNESlJhS09xT2p0MU9NL21NbmRkOGVhdm1lZ1pTRlloak5WVVBEbmJwRFMK",
-        "endpoints": [
-          "https://github.com/daniytth/Rust-Music-Player/releases/latest/download/latest.json"
-        ]
-      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "active": true,
+      "dialog": false,
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDk4OTAzOUFGREJDQkJDOTQKUldTVXZNdmJyem1RbUNESlJhS09xT2p0MU9NL21NbmRkOGVhdm1lZ1pTRlloak5WVVBEbmJwRFMK",
+      "endpoints": [
+        "https://github.com/daniytth/Rust-Music-Player/releases/latest/download/latest.json"
+      ]
     }
   },
   "bundle": {
