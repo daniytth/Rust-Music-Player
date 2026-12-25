@@ -1,4 +1,4 @@
-use crate::lyrics::{engine, types::{Lyrics, ProviderInfo}};
+use crate::lyrics::{engine, providers::lrcred, types::{Lyrics, ProviderInfo}};
 use crate::AppState;
 use tauri::State;
 
@@ -56,8 +56,6 @@ pub async fn lyrics_fetch(
             opt
         };
 
-        // No sync_type check — merged providers (like LRCLib) decide their own
-        // tier internally. Whatever they return is the best they can deliver.
         if let Some(mut lyrics) = result {
             lyrics.provider_id = p.id.clone();
             {
@@ -119,4 +117,33 @@ pub fn lyrics_providers_reset(state: State<'_, AppState>) -> Result<Vec<Provider
     let defaults = crate::lyrics::providers::catalog_defaults();
     engine::save_provider_config(&conn, &defaults)?;
     Ok(defaults)
+}
+
+#[tauri::command]
+pub fn lrcred_get_user_agent(state: State<'_, AppState>) -> Result<Option<String>, String> {
+    let conn = state.db.lock();
+    Ok(conn
+        .query_row(
+            "SELECT value FROM settings WHERE key = 'lrcred_user_agent'",
+            [],
+            |r| r.get::<_, String>(0),
+        )
+        .ok())
+}
+
+#[tauri::command]
+pub fn lrcred_set_user_agent(
+    user_agent: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let conn = state.db.lock();
+    conn.execute(
+        "INSERT INTO settings(key, value) VALUES ('lrcred_user_agent', ?1)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        [&user_agent],
+    )
+    .map_err(|e| e.to_string())?;
+    drop(conn);
+    lrcred::set_user_agent(user_agent);
+    Ok(())
 }

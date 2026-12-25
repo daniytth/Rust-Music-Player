@@ -1,26 +1,25 @@
+pub mod kugou;
 pub mod lrclib;
+pub mod lrcred;
+pub mod netease;
+pub mod qqmusic;
+pub mod youtubemusic;
 
 use crate::lyrics::types::{Lyrics, LyricsQuery, ProviderInfo, SyncType};
 
-/// Full provider list. LRCLib is merged into one entry that tries
-/// synced-then-plain internally, so the count is 16 (was 17 in §5.2).
+/// One entry per backend. Each internal fetch tries synced-first, then
+/// plain — the tier split from the original spec is collapsed here.
+/// Order is the default priority.
 pub const PROVIDER_CATALOG: &[(&str, &str, &str, SyncType, bool)] = &[
-    ("better-lyrics-syllable", "Better Lyrics", "better-lyrics", SyncType::Syllable, false),
-    ("unison-syllable",        "Unison",        "unison",         SyncType::Syllable, false),
-    ("binilyrics-syllable",    "BiniLyrics",    "binilyrics",     SyncType::Syllable, false),
-    ("unison-word",            "Unison",        "unison",         SyncType::Word,     false),
-    ("qqmusic-word",           "QQ Music (Portato)", "qqmusic",   SyncType::Word,     false),
-    ("netease-word",           "NetEase Cloud Music", "netease",  SyncType::Word,     false),
-    ("better-lyrics-line",     "Better Lyrics", "better-lyrics", SyncType::Line,     false),
-    ("unison-line",            "Unison",        "unison",         SyncType::Line,     false),
-    ("binilyrics-line",        "BiniLyrics",    "binilyrics",     SyncType::Line,     false),
-    ("lrclib",                 "LRCLib",        "lrclib",         SyncType::Line,     true),
-    ("kugou-line",             "KuGou (Legato)", "kugou",        SyncType::Line,     false),
-    ("netease-line",           "NetEase Cloud Music", "netease",  SyncType::Line,     false),
-    ("timed-original",         "Timed from the original", "original", SyncType::Line, false),
-    ("unison-none",            "Unison",        "unison",         SyncType::None,     false),
-    ("netease-none",           "NetEase Cloud Music", "netease",  SyncType::None,     false),
-    ("youtubemusic-none",      "YouTube Music", "ytmusic",        SyncType::None,     false),
+    ("better-lyrics",  "Better Lyrics",         "better-lyrics", SyncType::Line, false),
+    ("unison",         "Unison",                "unison",        SyncType::Line, false),
+    ("binilyrics",     "BiniLyrics (lrc.red)",  "binilyrics",    SyncType::Line, true),
+    ("netease",        "NetEase Cloud Music",   "netease",       SyncType::Line, true),
+    ("qqmusic",        "QQ Music",              "qqmusic",       SyncType::Line, true),
+    ("lrclib",         "LRCLib",                "lrclib",        SyncType::Line, true),
+    ("kugou",          "KuGou",                 "kugou",         SyncType::Line, true),
+    ("timed-original", "Timed from the original", "original",    SyncType::Line, false),
+    ("youtubemusic",   "YouTube Music",         "ytmusic",       SyncType::None, true),
 ];
 
 pub fn catalog_defaults() -> Vec<ProviderInfo> {
@@ -57,20 +56,23 @@ pub async fn fetch(
     query: &LyricsQuery,
     _sync_capability: SyncType,
 ) -> Result<Option<Lyrics>, String> {
-    match backend_of(provider_id) {
-        Some("lrclib") => {
-            let mut result = lrclib::fetch(query).await?;
-            if let Some(ref mut l) = result {
-                l.provider_id = provider_id.to_string();
-            }
-            Ok(result)
-        }
+    let mut result = match backend_of(provider_id) {
+        Some("lrclib") => lrclib::fetch(query).await?,
+        Some("netease") => netease::fetch(query).await?,
+        Some("qqmusic") => qqmusic::fetch(query).await?,
+        Some("kugou") => kugou::fetch(query).await?,
+        Some("ytmusic") => youtubemusic::fetch(query).await?,
+        Some("binilyrics") => lrcred::fetch(query).await?,
         Some(other) => Err(format!(
-            "provider backend '{}' is not implemented — see §5.6: only documented, \
+            "provider backend '{}' is not implemented — only documented, \
              publicly permitted APIs are wired up. Verify the API documentation and \
              terms of service before enabling this provider.",
             other
-        )),
-        None => Err(format!("unknown provider '{}'", provider_id)),
+        ))?,
+        None => Err(format!("unknown provider '{}'", provider_id))?,
+    };
+    if let Some(ref mut l) = result {
+        l.provider_id = provider_id.to_string();
     }
+    Ok(result)
 }

@@ -75,14 +75,18 @@ pub fn import_files(paths: Vec<String>, state: State<'_, AppState>) -> Result<us
 }
 
 #[tauri::command]
-pub fn scan_folder(path: String, state: State<'_, AppState>) -> Result<ScanReport, String> {
+pub fn scan_folder(
+    path: String,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<ScanReport, String> {
     let conn = state.db.lock();
     let _ = conn.execute(
         "INSERT INTO settings(key,value) VALUES('music_folder',?1)
          ON CONFLICT(key) DO UPDATE SET value = excluded.value",
         [&path],
     );
-    Ok(library::scan_folder(Path::new(&path), &conn))
+    Ok(library::scan_folder(Path::new(&path), &conn, &app))
 }
 
 #[tauri::command]
@@ -475,6 +479,28 @@ pub fn clear_queue(state: State<'_, AppState>) -> Result<(), String> {
     engine.stop();
     engine.set_queue(Vec::new(), 0);
     Ok(())
+}
+
+
+#[tauri::command]
+pub fn clean_missing_files(state: State<'_, AppState>) -> Result<usize, String> {
+    let conn = state.db.lock();
+    let paths: Vec<String> = conn
+        .prepare("SELECT path FROM tracks")
+        .map_err(|e| e.to_string())?
+        .query_map([], |r| r.get(0))
+        .map_err(|e| e.to_string())?
+        .filter_map(Result::ok)
+        .collect();
+    let mut removed = 0usize;
+    for p in paths {
+        if !std::path::Path::new(&p).exists() {
+            if conn.execute("DELETE FROM tracks WHERE path = ?1", [&p]).is_ok() {
+                removed += 1;
+            }
+        }
+    }
+    Ok(removed)
 }
 
 /// Update the queue order without interrupting playback.

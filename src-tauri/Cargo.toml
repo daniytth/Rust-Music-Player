@@ -1,6 +1,6 @@
 [package]
 name = "desktop-music-player"
-version = "1.0.0"
+version = "1.2.0"
 edition = "2021"
 
 [lib]
@@ -24,3 +24,4 @@ parking_lot = "0.12"
 rand = "0.8"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 tokio = { version = "1", features = ["fs", "io-util", "net", "time", "process"] }
+base64 = "0.22"

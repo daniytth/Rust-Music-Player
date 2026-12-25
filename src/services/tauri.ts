@@ -57,7 +57,7 @@ export const api = {
     invoke<void>("set_queue_only", { queue, index }),
   audioCacheClear: () => invoke<number>("audio_cache_clear"),
 
-  lyricsFetch: (path: string, force = false, titleOverride?: string, artistOverride?: string) =>
+    lyricsFetch: (path: string, force = false, titleOverride?: string, artistOverride?: string) =>
     invoke<Lyrics | null>("lyrics_fetch", {
       path, force,
       titleOverride: titleOverride ?? null,
@@ -70,6 +70,9 @@ export const api = {
   lyricsProvidersReorder: (ids: string[]) =>
     invoke<void>("lyrics_providers_reorder", { ids }),
   lyricsProvidersReset: () => invoke<ProviderInfo[]>("lyrics_providers_reset"),
+  lrcredGetUserAgent: () => invoke<string | null>("lrcred_get_user_agent"),
+  lrcredSetUserAgent: (userAgent: string) =>
+    invoke<void>("lrcred_set_user_agent", { userAgent }),
 
   youtubeSearch: (query: string, kind: SearchKind) =>
     invoke<SearchResult[]>("youtube_search", { query, kind }),

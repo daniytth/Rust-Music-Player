@@ -91,7 +91,8 @@ pub fn sync_type_str(t: SyncType) -> &'static str {
 }
 
 /// Read provider config from settings, merging with catalog defaults.
-/// Migrates old `lrclib-line` / `lrclib-none` into the merged `lrclib` entry.
+/// Migrates old split-tier ids (netease-line/-word/-none, qqmusic-word,
+/// kugou-line, lrclib-line/-none) into the merged per-backend entries.
 pub fn load_provider_config(conn: &Connection) -> Vec<ProviderInfo> {
     let mut providers = providers::catalog_defaults();
     if let Ok(json) = conn.query_row(
@@ -101,27 +102,54 @@ pub fn load_provider_config(conn: &Connection) -> Vec<ProviderInfo> {
     ) {
         if let Ok(stored) = serde_json::from_str::<Vec<ProviderInfo>>(&json) {
             for p in &mut providers {
+                // Exact-match: user already has the merged id
                 if let Some(s) = stored.iter().find(|x| x.id == p.id) {
                     p.enabled = s.enabled;
                     p.priority = s.priority;
                     continue;
                 }
-                if p.id == "lrclib" {
-                    let line = stored.iter().find(|x| x.id == "lrclib-line");
-                    let none = stored.iter().find(|x| x.id == "lrclib-none");
-                    if line.is_some() || none.is_some() {
-                        p.enabled = line.map(|x| x.enabled).unwrap_or(false)
-                                 || none.map(|x| x.enabled).unwrap_or(false);
-                        p.priority = line.map(|x| x.priority)
-                            .unwrap_or(p.priority)
-                            .min(none.map(|x| x.priority).unwrap_or(p.priority));
-                    }
-                }
+                // Migration: old split-tier ids → merged id
+                let merged = match p.id.as_str() {
+                    "lrclib" => migrate_from_olds(p, &stored, &["lrclib-line", "lrclib-none"]),
+                    "netease" => migrate_from_olds(
+                        p,
+                        &stored,
+                        &["netease-word", "netease-line", "netease-none"],
+                    ),
+                    "qqmusic" => migrate_from_olds(p, &stored, &["qqmusic-word"]),
+                    "kugou" => migrate_from_olds(p, &stored, &["kugou-line"]),
+                    _ => false,
+                };
+                let _ = merged;
             }
         }
     }
     providers.sort_by_key(|p| p.priority);
     providers
+}
+
+/// If any of `old_ids` are present in `stored`, transfer the merged entry's
+/// enabled/priority state. Returns true when a migration happened.
+fn migrate_from_olds(
+    p: &mut ProviderInfo,
+    stored: &[ProviderInfo],
+    old_ids: &[&str],
+) -> bool {
+    let mut found = false;
+    let mut enabled = false;
+    let mut priority = p.priority;
+    for old_id in old_ids {
+        if let Some(old) = stored.iter().find(|x| x.id == *old_id) {
+            found = true;
+            enabled = enabled || old.enabled;
+            priority = priority.min(old.priority);
+        }
+    }
+    if found {
+        p.enabled = enabled;
+        p.priority = priority;
+    }
+    found
 }
 
 pub fn save_provider_config(conn: &Connection, providers: &[ProviderInfo]) -> Result<(), String> {

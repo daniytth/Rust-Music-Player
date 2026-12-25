@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api } from "../services/tauri";
 import { usePlayer } from "../stores/player";
+import { listen } from "@tauri-apps/api/event";
 import type { AlbumRow, ArtistRow, HistoryRow, TrackRow } from "../types/audio";
 
 type Tab = "songs" | "albums" | "artists" | "favorites" | "recent";
@@ -24,6 +25,17 @@ export default function LibraryPage() {
   const [subTracks, setSubTracks] = useState<TrackRow[]>([]);
 
   const loadQueue = usePlayer(s => s.loadQueue);
+
+  useEffect(() => {
+  const unlisten = listen<{ scanned: number; added: number; total: number }>(
+    "library:scan-progress",
+    (e) => {
+      const { scanned, added, total } = e.payload;
+      setScanInfo(`Scanning ${scanned} / ${total} · added ${added}`);
+    },
+  );
+  return () => { unlisten.then((f) => f()); };
+}, []);
 
   const refresh = useCallback(async () => {
     const [t, a, ar, f, ids, h, folder] = await Promise.all([

@@ -34,6 +34,18 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let db = database::open_or_init(app.handle())?;
+
+            // Load lrc.red User-Agent from settings before anything else
+            if let Ok(ua) = db.query_row(
+                "SELECT value FROM settings WHERE key = 'lrcred_user_agent'",
+                [],
+                |r| r.get::<_, String>(0),
+            ) {
+                if !ua.trim().is_empty() {
+                    lyrics::providers::lrcred::set_user_agent(ua);
+                }
+            }
+
             let audio = audio::AudioEngine::new()?;
             let audio_arc = Arc::new(Mutex::new(audio));
             let db_arc = Arc::new(Mutex::new(db));
@@ -94,6 +106,8 @@ pub fn run() {
             commands::lyrics::lyrics_providers_set_enabled,
             commands::lyrics::lyrics_providers_reorder,
             commands::lyrics::lyrics_providers_reset,
+            commands::lyrics::lrcred_get_user_agent,
+            commands::lyrics::lrcred_set_user_agent,
             commands::online::youtube_search,
             commands::online::youtube_set_api_key,
             commands::online::youtube_get_api_key,
