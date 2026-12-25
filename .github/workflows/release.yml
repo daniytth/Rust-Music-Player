@@ -36,8 +36,9 @@ jobs:
             libgtk-3-dev \
             libayatana-appindicator3-dev \
             librsvg2-dev \
-            libasound2-dev \
-            patchelf
+            patchelf \
+            libglib2.0-dev \
+            libfuse2
 
       - name: Install Rust (stable)
         uses: dtolnay/rust-toolchain@stable
@@ -49,7 +50,6 @@ jobs:
         with:
           workspaces: "./src-tauri -> target"
 
-      # Yarn 4 (package.json "packageManager")
       - name: Enable Corepack
         run: corepack enable
 
@@ -65,7 +65,9 @@ jobs:
       - name: Build and draft release
         uses: tauri-apps/tauri-action@v0
         env:
-          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "Desktop Music Player ${{ github.ref_name }}"
@@ -77,4 +79,5 @@ jobs:
             Linux: install the `.deb`, `.rpm`, or use the `.AppImage`.
           releaseDraft: true
           prerelease: false
+          includeUpdaterJson: true
           args: ${{ matrix.args }}
