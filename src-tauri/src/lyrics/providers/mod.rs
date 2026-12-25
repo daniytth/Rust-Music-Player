@@ -1,3 +1,4 @@
+pub mod betterlyrics;
 pub mod kugou;
 pub mod lrclib;
 pub mod lrcred;
@@ -11,14 +12,13 @@ use crate::lyrics::types::{Lyrics, LyricsQuery, ProviderInfo, SyncType};
 /// plain — the tier split from the original spec is collapsed here.
 /// Order is the default priority.
 pub const PROVIDER_CATALOG: &[(&str, &str, &str, SyncType, bool)] = &[
-    ("better-lyrics",  "Better Lyrics",         "better-lyrics", SyncType::Line, false),
+    ("better-lyrics",  "Better Lyrics",         "better-lyrics", SyncType::Line, true),
     ("unison",         "Unison",                "unison",        SyncType::Line, false),
     ("binilyrics",     "BiniLyrics (lrc.red)",  "binilyrics",    SyncType::Line, true),
     ("netease",        "NetEase Cloud Music",   "netease",       SyncType::Line, true),
     ("qqmusic",        "QQ Music",              "qqmusic",       SyncType::Line, true),
     ("lrclib",         "LRCLib",                "lrclib",        SyncType::Line, true),
     ("kugou",          "KuGou",                 "kugou",         SyncType::Line, true),
-    ("timed-original", "Timed from the original", "original",    SyncType::Line, false),
     ("youtubemusic",   "YouTube Music",         "ytmusic",       SyncType::None, true),
 ];
 
@@ -63,6 +63,7 @@ pub async fn fetch(
         Some("kugou") => kugou::fetch(query).await?,
         Some("ytmusic") => youtubemusic::fetch(query).await?,
         Some("binilyrics") => lrcred::fetch(query).await?,
+        Some("better-lyrics") => betterlyrics::fetch(query).await?,
         Some(other) => Err(format!(
             "provider backend '{}' is not implemented — only documented, \
              publicly permitted APIs are wired up. Verify the API documentation and \

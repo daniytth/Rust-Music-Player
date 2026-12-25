@@ -4,6 +4,7 @@ import { api } from "../services/tauri";
 import { useLyrics } from "../stores/lyrics";
 import { useDiscord } from "../stores/discord";
 import type { ProviderInfo } from "../types/lyrics";
+import UpdateChecker from "../components/UpdateChecker";
 
 export default function SettingsPage() {
   const {
@@ -169,6 +170,15 @@ export default function SettingsPage() {
   return (
     <section>
       <h1>Settings</h1>
+
+      <h2>Updates</h2>
+      <p style={{ color: "var(--md-on-surface-variant)" }}>
+        Checks GitHub Releases for a new version. Updates are signed and
+        verified before installation.
+      </p>
+      <div style={{ marginBottom: 24 }}>
+        <UpdateChecker />
+      </div>
 
       <h2>YouTube Search</h2>
       <p style={{ color: "var(--md-on-surface-variant)" }}>

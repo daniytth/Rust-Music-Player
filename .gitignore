@@ -1,3 +1,4 @@
 src-tauri\target\release
 src-tauri\target\debug
 node_modules
+~
