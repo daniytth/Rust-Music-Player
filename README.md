@@ -6,18 +6,18 @@ Local playback, synchronized lyrics, YouTube search, a download manager supporti
 
 For this needs to be yarn installed to work, or just change the src-tauri/tauri.conf.json want to be used.
 
-Can Be Used: pnpm and npm
+Can Be Used With: pnpm and npm
 
 ## Features
 
 - **Local library** — recursive folder scanning, automatic metadata extraction, albums, artists, favorites, playback history
 - **Playlists** — create, rename, delete, add/remove tracks
 - **Queue management** — next, previous, shuffle, repeat (off / all / one), reorder
-- **Lyrics** — synchronized (line / word) and plain, via LRCLib, cached locally
+- **Lyrics** — synchronized (line/word) and plain, via LRCLib, cached locally
 - **Search** — YouTube via Data API v3 (optional API key) or HTML fallback
 - **Downloads** — direct HTTP/HTTPS URLs, or YouTube / YouTube Music via yt-dlp
 - **Discord Rich Presence** — now playing status, with hide-when-paused
-- **Themes** — light / dark / system, Material 3 design tokens
+- **Themes** — light/dark/system, Material 3 design tokens
 
 ## Prerequisites
 
@@ -37,5 +37,5 @@ Requires Rust (stable), Node.js 20+, and pnpm 9+.
 
 ```bash
 yarn install
-yan tauri dev
+yarn tauri dev
 ```
