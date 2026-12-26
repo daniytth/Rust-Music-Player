@@ -11,10 +11,11 @@ import type {
 } from "../types/audio";
 import type { Lyrics, ProviderInfo } from "../types/lyrics";
 import type { SearchResult, SearchKind } from "../types/online";
-import type { DownloadRow } from "../types/downloads";
+import type { DownloadRow, BrowserInfo } from "../types/downloads";
 import type { DiscordConfig, DiscordStatus } from "../types/discord";
 
 export const api = {
+  // ---- Library ----
   importFiles: (paths: string[]) => invoke<number>("import_files", { paths }),
   scanFolder: (path: string) => invoke<ScanReport>("scan_folder", { path }),
   getMusicFolder: () => invoke<string | null>("get_music_folder"),
@@ -29,6 +30,7 @@ export const api = {
   listArtistTracks: (artist: string) =>
     invoke<TrackRow[]>("list_artist_tracks", { artist }),
 
+  // ---- Playlists ----
   listPlaylists: () => invoke<PlaylistRow[]>("list_playlists"),
   createPlaylist: (name: string) =>
     invoke<PlaylistRow>("create_playlist", { name }),
@@ -42,17 +44,21 @@ export const api = {
   listPlaylistTracks: (playlistId: string) =>
     invoke<TrackRow[]>("list_playlist_tracks", { playlistId }),
 
+  // ---- Favorites ----
   toggleFavorite: (trackId: string) =>
     invoke<boolean>("toggle_favorite", { trackId }),
   listFavorites: () => invoke<TrackRow[]>("list_favorites"),
   listFavoriteIds: () => invoke<string[]>("list_favorite_ids"),
 
+  // ---- History ----
   listHistory: (limit = 100) => invoke<HistoryRow[]>("list_history", { limit }),
   clearHistory: () => invoke<void>("clear_history"),
 
+  // ---- Artwork ----
   ensureTrackArtwork: (trackId: string) =>
     invoke<string | null>("ensure_track_artwork", { trackId }),
 
+  // ---- Player ----
   playTrack: (path: string, queue: string[], index: number) =>
     invoke<void>("play_track", { path, queue, index }),
   playNext: () => invoke<TrackRow | null>("play_next"),
@@ -65,14 +71,17 @@ export const api = {
   setRepeat: (mode: RepeatMode) => invoke<void>("set_repeat", { mode }),
   getPosition: () => invoke<number>("get_position"),
   clearQueue: () => invoke<void>("clear_queue"),
-  listAudioDevices: () => invoke<AudioDevice[]>("list_audio_devices"),
-  getAudioDevice: () => invoke<string | null>("get_audio_device"),
-  setAudioDevice: (device: string | null) =>
-    invoke<string | null>("set_audio_device", { device }),
   setQueueOnly: (queue: string[], index: number) =>
     invoke<void>("set_queue_only", { queue, index }),
   audioCacheClear: () => invoke<number>("audio_cache_clear"),
 
+  // ---- Audio devices ----
+  listAudioDevices: () => invoke<AudioDevice[]>("list_audio_devices"),
+  getAudioDevice: () => invoke<string | null>("get_audio_device"),
+  setAudioDevice: (device: string | null) =>
+    invoke<string | null>("set_audio_device", { device }),
+
+  // ---- Lyrics ----
   lyricsFetch: (
     path: string,
     force = false,
@@ -96,6 +105,7 @@ export const api = {
   lrcredSetUserAgent: (userAgent: string) =>
     invoke<void>("lrcred_set_user_agent", { userAgent }),
 
+  // ---- YouTube search ----
   youtubeSearch: (query: string, kind: SearchKind) =>
     invoke<SearchResult[]>("youtube_search", { query, kind }),
   youtubeSetApiKey: (key: string) =>
@@ -103,6 +113,7 @@ export const api = {
   youtubeGetApiKey: () => invoke<string | null>("youtube_get_api_key"),
   openExternalUrl: (url: string) => invoke<void>("open_external_url", { url }),
 
+  // ---- Downloads ----
   downloadStart: (url: string) => invoke<string>("download_start", { url }),
   downloadPause: (id: string) => invoke<void>("download_pause", { id }),
   downloadResume: (id: string) => invoke<void>("download_resume", { id }),
@@ -116,6 +127,7 @@ export const api = {
   downloadGetDir: () => invoke<string>("download_get_dir"),
   downloadSetDir: (dir: string) => invoke<void>("download_set_dir", { dir }),
 
+  // ---- yt-dlp ----
   ytdlpGetPath: () => invoke<string | null>("ytdlp_get_path"),
   ytdlpSetPath: (path: string) => invoke<void>("ytdlp_set_path", { path }),
   ytdlpGetCookiesFromBrowser: () =>
@@ -125,7 +137,10 @@ export const api = {
   ytdlpGetExtraArgs: () => invoke<string | null>("ytdlp_get_extra_args"),
   ytdlpSetExtraArgs: (args: string) =>
     invoke<void>("ytdlp_set_extra_args", { args }),
+  ytdlpAvailableBrowsers: () =>
+    invoke<BrowserInfo[]>("ytdlp_available_browsers"),
 
+  // ---- Discord ----
   discordGetConfig: () => invoke<DiscordConfig>("discord_get_config"),
   discordSetConfig: (cfg: DiscordConfig) =>
     invoke<void>("discord_set_config", { cfg }),

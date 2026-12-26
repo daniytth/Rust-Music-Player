@@ -13,6 +13,7 @@ import { useLyrics } from "../stores/lyrics";
 import { useDiscord } from "../stores/discord";
 import type { ProviderInfo } from "../types/lyrics";
 import type { AudioDevice } from "../types/audio";
+import type { BrowserInfo } from "../types/downloads";
 import UpdateChecker from "../components/UpdateChecker";
 
 type SettingsTab = "playback" | "downloads" | "lyrics" | "discord" | "updates";
@@ -52,6 +53,7 @@ export default function SettingsPage() {
 
   const [cookiesFrom, setCookiesFrom] = useState("");
   const [cookiesSaved, setCookiesSaved] = useState(false);
+  const [browsers, setBrowsers] = useState<BrowserInfo[]>([]);
 
   const [audioCacheMsg, setAudioCacheMsg] = useState<string | null>(null);
 
@@ -79,6 +81,10 @@ export default function SettingsPage() {
     api.ytdlpGetPath().then((p) => setYtdlpDetected(p));
     api.ytdlpGetExtraArgs().then((a) => setYtdlpExtra(a ?? ""));
     api.ytdlpGetCookiesFromBrowser().then((c) => setCookiesFrom(c ?? ""));
+    api
+      .ytdlpAvailableBrowsers()
+      .then(setBrowsers)
+      .catch(() => {});
     api.lrcredGetUserAgent().then((ua) => setLrcredUa(ua ?? ""));
     api
       .listAudioDevices()
@@ -664,7 +670,7 @@ export default function SettingsPage() {
             display: "flex",
             gap: 8,
             alignItems: "center",
-            margin: "8px 0 24px",
+            margin: "8px 0",
           }}
         >
           <label style={{ fontSize: 13 }}>Cookies from browser:</label>
@@ -680,18 +686,31 @@ export default function SettingsPage() {
             }}
           >
             <option value="">None (public content only)</option>
-            <option value="chrome">Chrome</option>
-            <option value="firefox">Firefox</option>
-            <option value="edge">Edge</option>
-            <option value="brave">Brave</option>
-            <option value="chromium">Chromium</option>
-            <option value="safari">Safari (macOS)</option>
+            {browsers.map((b) => (
+              <option key={b.key} value={b.key}>
+                {b.name}
+                {b.installed ? "" : " (not found)"}
+              </option>
+            ))}
           </select>
           <button onClick={saveCookies}>Save</button>
           {cookiesSaved && (
             <span style={{ color: "var(--md-primary)" }}>Saved ✓</span>
           )}
         </div>
+        <p
+          style={{
+            fontSize: 12,
+            color: "var(--md-on-surface-variant)",
+            margin: "0 0 24px",
+          }}
+        >
+          Cookies are only needed for age-restricted or private videos. If
+          cookie extraction fails (Chrome running, or its encryption changed),
+          the download retries automatically without cookies. If you need
+          cookies and they keep failing: close the browser and retry, or switch
+          to Firefox.
+        </p>
       </>
     );
   }
@@ -728,7 +747,7 @@ export default function SettingsPage() {
             style={inputStyle}
             value={lrcredUa}
             onChange={(e) => setLrcredUa(e.target.value)}
-            placeholder="DesktopMusicPlayer/1.3.0 (+https://github.com/you/repo; you@example.com)"
+            placeholder="DesktopMusicPlayer/1.3.1 (+https://github.com/you/repo; you@example.com)"
           />
           <button onClick={saveLrcredUa}>Save</button>
           {lrcredUaSaved && (

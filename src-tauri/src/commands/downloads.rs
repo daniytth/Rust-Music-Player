@@ -303,3 +303,8 @@ fn open_in_file_manager(path: &Path) {
         let _ = path;
     }
 }
+
+#[tauri::command]
+pub fn ytdlp_available_browsers() -> Result<Vec<ytdlp::BrowserInfo>, String> {
+    Ok(ytdlp::detect_browsers())
+}

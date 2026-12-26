@@ -18,3 +18,8 @@ export interface DownloadRow {
   startedAt: number;
   completedAt: number | null;
 }
+export interface BrowserInfo {
+  key: string;
+  name: string;
+  installed: boolean;
+}
