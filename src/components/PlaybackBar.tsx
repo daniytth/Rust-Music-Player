@@ -9,8 +9,7 @@ import {
   MdRepeat,
   MdRepeatOne,
   MdQueueMusic,
-  MdStop,
-  MdMic,
+  MdFormatQuote,
   MdClose,
   MdArrowUpward,
   MdArrowDownward,
@@ -29,7 +28,6 @@ export default function PlaybackBar() {
     shuffle,
     repeat,
     togglePause,
-    stop,
     seek,
     setVolume,
     next,
@@ -153,7 +151,7 @@ export default function PlaybackBar() {
             aria-label="Lyrics"
             title="Lyrics"
           >
-            <MdMic size={18} />
+            <MdFormatQuote size={18} />
           </button>
           <button
             onClick={() => setQueueOpen((o) => !o)}
@@ -161,9 +159,6 @@ export default function PlaybackBar() {
             title="Queue"
           >
             <MdQueueMusic size={18} />
-          </button>
-          <button onClick={stop} aria-label="Stop" title="Stop">
-            <MdStop size={18} />
           </button>
         </div>
 
@@ -177,6 +172,7 @@ export default function PlaybackBar() {
             padding: 0 var(--md-space-4);
             border-top: 1px solid var(--md-surface-variant);
             background: var(--md-surface);
+            z-index: 40;
           }
           .pb-info { display: flex; align-items: center; gap: 12px; min-width: 0; }
           .pb-artwork {
@@ -193,11 +189,9 @@ export default function PlaybackBar() {
             from { opacity: 0; transform: scale(0.9); }
             to { opacity: 1; transform: scale(1); }
           }
-          .pb-artwork-placeholder {
-            color: var(--md-on-surface-variant);
-          }
-          .pb-title  { font: var(--md-type-title); overflow: hidden;
-                       text-overflow: ellipsis; white-space: nowrap; }
+          .pb-artwork-placeholder { color: var(--md-on-surface-variant); }
+          .pb-title { font: var(--md-type-title); overflow: hidden;
+                      text-overflow: ellipsis; white-space: nowrap; }
           .pb-artist { color: var(--md-on-surface-variant); font: var(--md-type-label);
                        overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
           .pb-controls { display: flex; gap: 4px; justify-content: center; align-items: center; }
@@ -232,39 +226,20 @@ export default function PlaybackBar() {
       )}
 
       {lyricsOpen && (
-        <aside
-          style={{
-            position: "fixed",
-            right: 0,
-            top: 0,
-            bottom: 84,
-            width: 360,
-            background: "var(--md-surface-variant)",
-            padding: 0,
-            boxShadow: "var(--md-elev-3)",
-            display: "flex",
-            flexDirection: "column",
-          }}
-        >
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              padding: 12,
-              borderBottom: "1px solid var(--md-surface-variant)",
-            }}
-          >
-            <h2 style={{ margin: 0, fontSize: "1rem" }}>Lyrics</h2>
+        <aside className="side-panel">
+          <header className="side-panel-header">
+            <MdFormatQuote size={18} className="side-panel-icon" />
+            <h2 className="side-panel-title">Lyrics</h2>
             <button
+              className="side-panel-close"
               onClick={() => setLyricsOpen(false)}
               aria-label="Close"
               title="Close"
             >
               <MdClose size={18} />
             </button>
-          </div>
-          <div style={{ flex: 1, overflow: "hidden" }}>
+          </header>
+          <div className="side-panel-body">
             <CompactPanel />
           </div>
         </aside>
@@ -288,21 +263,55 @@ export default function PlaybackBar() {
               z-index: 100;
             }
             .toast-error button {
-              color: inherit;
-              width: 28px;
-              height: 28px;
-              display: inline-flex;
-              align-items: center;
-              justify-content: center;
-              padding: 0;
-              border-radius: 50%;
+              color: inherit; width: 28px; height: 28px;
+              display: inline-flex; align-items: center; justify-content: center;
+              padding: 0; border-radius: 50%;
             }
-            .toast-error button:hover {
-              background: rgba(255, 255, 255, 0.15);
-            }
+            .toast-error button:hover { background: rgba(255,255,255,0.15); }
           `}</style>
         </div>
       )}
+
+      <style>{`
+        .side-panel {
+          position: fixed;
+          top: calc(var(--md-titlebar-height) + 8px);
+          bottom: calc(84px + 8px);
+          right: 12px;
+          width: 380px;
+          background: var(--md-surface);
+          border: 1px solid var(--md-surface-variant);
+          border-radius: var(--md-radius-lg);
+          box-shadow: var(--md-elev-3);
+          display: flex;
+          flex-direction: column;
+          overflow: hidden;
+          z-index: 50;
+          animation: side-panel-in 200ms var(--md-ease-standard);
+        }
+        @keyframes side-panel-in {
+          from { opacity: 0; transform: translateX(12px); }
+          to { opacity: 1; transform: translateX(0); }
+        }
+        .side-panel-header {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          padding: 12px 16px;
+          border-bottom: 1px solid var(--md-surface-variant);
+          flex-shrink: 0;
+        }
+        .side-panel-icon { color: var(--md-primary); flex-shrink: 0; }
+        .side-panel-title { margin: 0; font: var(--md-type-title); flex: 1; }
+        .side-panel-close {
+          width: 32px; height: 32px; padding: 0;
+          display: inline-flex; align-items: center; justify-content: center;
+          border-radius: 50%;
+          color: var(--md-on-surface-variant);
+        }
+        .side-panel-close:hover { background: var(--md-surface-variant); }
+        .side-panel-body { flex: 1; overflow: hidden; }
+      `}</style>
     </>
   );
 }
@@ -316,90 +325,96 @@ function QueueDrawer({
 }) {
   const { queue, index, loadQueue, clearQueue } = usePlayer();
   return (
-    <aside
-      style={{
-        position: "fixed",
-        right: 0,
-        top: 0,
-        bottom: 84,
-        width: 340,
-        background: "var(--md-surface-variant)",
-        padding: 16,
-        overflow: "auto",
-        boxShadow: "var(--md-elev-3)",
-      }}
-    >
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-        }}
-      >
-        <h2 style={{ margin: 0 }}>Queue</h2>
-        <button onClick={onClose} aria-label="Close" title="Close">
+    <aside className="side-panel">
+      <header className="side-panel-header">
+        <MdQueueMusic size={18} className="side-panel-icon" />
+        <h2 className="side-panel-title">Queue</h2>
+        <button
+          className="side-panel-close"
+          onClick={onClose}
+          aria-label="Close"
+          title="Close"
+        >
           <MdClose size={18} />
         </button>
-      </div>
-      <button onClick={clearQueue} style={{ margin: "8px 0" }}>
-        Clear queue
-      </button>
-      <ol style={{ paddingLeft: 20 }}>
-        {queue.map((t, i) => (
-          <li
-            key={t.id}
+      </header>
+      <div
+        className="side-panel-body"
+        style={{ overflow: "auto", padding: 16 }}
+      >
+        <button onClick={clearQueue} style={{ marginBottom: 12 }}>
+          Clear queue
+        </button>
+        {queue.length === 0 ? (
+          <p
             style={{
-              padding: "4px 0",
-              fontWeight: i === index ? 600 : 400,
-              color: i === index ? "var(--md-primary)" : "inherit",
-              display: "flex",
-              alignItems: "center",
-              gap: 4,
+              color: "var(--md-on-surface-variant)",
+              fontSize: 13,
+              textAlign: "center",
+              padding: "32px 0",
             }}
           >
-            <button
-              onClick={() => loadQueue(queue, i)}
-              style={{ flex: 1, textAlign: "left" }}
-            >
-              {t.title ?? t.path.split("/").pop()} — {t.artist ?? "Unknown"}
-            </button>
-            <button
-              onClick={() => onReorder(i, i - 1)}
-              disabled={i === 0}
-              aria-label="Move up"
-              title="Move up"
-              style={{
-                width: 24,
-                height: 24,
-                padding: 0,
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-                opacity: i === 0 ? 0.3 : 1,
-              }}
-            >
-              <MdArrowUpward size={16} />
-            </button>
-            <button
-              onClick={() => onReorder(i, i + 1)}
-              disabled={i === queue.length - 1}
-              aria-label="Move down"
-              title="Move down"
-              style={{
-                width: 24,
-                height: 24,
-                padding: 0,
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-                opacity: i === queue.length - 1 ? 0.3 : 1,
-              }}
-            >
-              <MdArrowDownward size={16} />
-            </button>
-          </li>
-        ))}
-      </ol>
+            The queue is empty.
+          </p>
+        ) : (
+          <ol style={{ paddingLeft: 20, margin: 0 }}>
+            {queue.map((t, i) => (
+              <li
+                key={t.id}
+                style={{
+                  padding: "4px 0",
+                  fontWeight: i === index ? 600 : 400,
+                  color: i === index ? "var(--md-primary)" : "inherit",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 4,
+                }}
+              >
+                <button
+                  onClick={() => loadQueue(queue, i)}
+                  style={{ flex: 1, textAlign: "left" }}
+                >
+                  {t.title ?? t.path.split("/").pop()} — {t.artist ?? "Unknown"}
+                </button>
+                <button
+                  onClick={() => onReorder(i, i - 1)}
+                  disabled={i === 0}
+                  aria-label="Move up"
+                  title="Move up"
+                  style={{
+                    width: 24,
+                    height: 24,
+                    padding: 0,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    opacity: i === 0 ? 0.3 : 1,
+                  }}
+                >
+                  <MdArrowUpward size={16} />
+                </button>
+                <button
+                  onClick={() => onReorder(i, i + 1)}
+                  disabled={i === queue.length - 1}
+                  aria-label="Move down"
+                  title="Move down"
+                  style={{
+                    width: 24,
+                    height: 24,
+                    padding: 0,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    opacity: i === queue.length - 1 ? 0.3 : 1,
+                  }}
+                >
+                  <MdArrowDownward size={16} />
+                </button>
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
     </aside>
   );
 }
