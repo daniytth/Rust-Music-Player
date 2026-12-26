@@ -12,6 +12,7 @@ import { api } from "../services/tauri";
 import { useLyrics } from "../stores/lyrics";
 import { useDiscord } from "../stores/discord";
 import type { ProviderInfo } from "../types/lyrics";
+import type { AudioDevice } from "../types/audio";
 import UpdateChecker from "../components/UpdateChecker";
 
 type SettingsTab = "playback" | "downloads" | "lyrics" | "discord" | "updates";
@@ -57,6 +58,10 @@ export default function SettingsPage() {
   const [lrcredUa, setLrcredUa] = useState("");
   const [lrcredUaSaved, setLrcredUaSaved] = useState(false);
 
+  const [devices, setDevices] = useState<AudioDevice[]>([]);
+  const [audioDevice, setAudioDevice] = useState<string | null>(null);
+  const [deviceSwitching, setDeviceSwitching] = useState(false);
+
   const {
     config: discordCfg,
     status: discordStatus,
@@ -75,6 +80,14 @@ export default function SettingsPage() {
     api.ytdlpGetExtraArgs().then((a) => setYtdlpExtra(a ?? ""));
     api.ytdlpGetCookiesFromBrowser().then((c) => setCookiesFrom(c ?? ""));
     api.lrcredGetUserAgent().then((ua) => setLrcredUa(ua ?? ""));
+    api
+      .listAudioDevices()
+      .then(setDevices)
+      .catch(() => {});
+    api
+      .getAudioDevice()
+      .then(setAudioDevice)
+      .catch(() => {});
     loadDiscord();
     loadDiscordStatus();
   }, [loadProviders, loadDiscord, loadDiscordStatus]);
@@ -150,6 +163,20 @@ export default function SettingsPage() {
     await api.lrcredSetUserAgent(lrcredUa.trim());
     setLrcredUaSaved(true);
     setTimeout(() => setLrcredUaSaved(false), 2000);
+  }
+
+  async function handleDeviceChange(e: React.ChangeEvent<HTMLSelectElement>) {
+    const value = e.target.value;
+    const newDevice = value === "" ? null : value;
+    setDeviceSwitching(true);
+    try {
+      const actual = await api.setAudioDevice(newDevice);
+      setAudioDevice(actual);
+    } catch (err) {
+      console.error("Device switch failed:", err);
+    } finally {
+      setDeviceSwitching(false);
+    }
   }
 
   function move(id: string, direction: -1 | 1) {
@@ -249,6 +276,49 @@ export default function SettingsPage() {
   function renderPlaybackTab() {
     return (
       <>
+        <h2>Output device</h2>
+        <p style={{ color: "var(--md-on-surface-variant)" }}>
+          Choose where audio plays. Switching devices briefly stops and resumes
+          the current track — Bluetooth devices may take a second to connect.
+        </p>
+        <div
+          style={{
+            display: "flex",
+            gap: 8,
+            alignItems: "center",
+            margin: "8px 0 24px",
+          }}
+        >
+          <select
+            value={audioDevice ?? ""}
+            onChange={handleDeviceChange}
+            disabled={deviceSwitching}
+            style={{
+              padding: "8px 12px",
+              borderRadius: 8,
+              border: "1px solid var(--md-outline)",
+              background: "var(--md-surface)",
+              color: "var(--md-on-surface)",
+              minWidth: 280,
+              maxWidth: 500,
+              flex: 1,
+            }}
+          >
+            {devices.map((d) => (
+              <option key={d.name || "__default__"} value={d.name}>
+                {d.displayName}
+              </option>
+            ))}
+          </select>
+          {deviceSwitching && (
+            <span
+              style={{ color: "var(--md-on-surface-variant)", fontSize: 13 }}
+            >
+              Switching…
+            </span>
+          )}
+        </div>
+
         <h2>Audio transcode cache</h2>
         <p style={{ color: "var(--md-on-surface-variant)" }}>
           When a file can't be decoded directly (e.g. some Opus or WebM

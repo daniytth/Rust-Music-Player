@@ -47,7 +47,15 @@ pub fn run() {
                 }
             }
 
-            let audio = audio::AudioEngine::new()?;
+            let saved_device: Option<String> = db
+    .query_row(
+        "SELECT value FROM settings WHERE key = 'audio_device'",
+        [],
+        |r| r.get::<_, String>(0),
+    )
+    .ok()
+    .filter(|s| !s.is_empty());
+let audio = audio::AudioEngine::with_device(saved_device.as_deref())?;
             let audio_arc = Arc::new(Mutex::new(audio));
             let db_arc = Arc::new(Mutex::new(db));
             let downloads = Arc::new(downloads::DownloadManager::new(
@@ -101,6 +109,9 @@ pub fn run() {
             commands::clear_queue,
             commands::set_queue_only,
             commands::audio_cache_clear,
+            commands::list_audio_devices,
+            commands::get_audio_device,
+            commands::set_audio_device,
             commands::lyrics::lyrics_fetch,
             commands::lyrics::lyrics_cache_clear,
             commands::lyrics::lyrics_providers_list,

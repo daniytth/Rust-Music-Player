@@ -519,3 +519,45 @@ pub fn set_queue_only(
 pub fn audio_cache_clear() -> Result<usize, String> {
     crate::audio::clear_transcode_cache()
 }
+
+// ---- Audio device commands ----
+
+#[tauri::command]
+pub fn list_audio_devices() -> Result<Vec<crate::audio::AudioDevice>, String> {
+    Ok(crate::audio::list_output_devices())
+}
+
+#[tauri::command]
+pub fn get_audio_device(state: State<'_, AppState>) -> Result<Option<String>, String> {
+    let conn = state.db.lock();
+    Ok(conn
+        .query_row(
+            "SELECT value FROM settings WHERE key = 'audio_device'",
+            [],
+            |r| r.get::<_, String>(0),
+        )
+        .ok()
+        .filter(|s| !s.is_empty()))
+}
+
+#[tauri::command]
+pub fn set_audio_device(
+    device: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<Option<String>, String> {
+    let actual = {
+        let mut engine = state.audio.lock();
+        engine.change_device(device).map_err(|e| e.to_string())?
+    };
+
+    let conn = state.db.lock();
+    let value = actual.as_deref().unwrap_or("");
+    conn.execute(
+        "INSERT INTO settings(key, value) VALUES ('audio_device', ?1)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        [value],
+    )
+    .map_err(|e| e.to_string())?;
+
+    Ok(actual)
+}

@@ -39,3 +39,9 @@ export interface ScanReport {
   skipped_existing: number;
   failed: number;
 }
+
+export interface AudioDevice {
+  name: string;
+  displayName: string;
+  isDefault: boolean;
+}

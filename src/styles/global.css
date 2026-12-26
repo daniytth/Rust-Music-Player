@@ -188,3 +188,16 @@ p {
   background: #e81123;
   color: #ffffff;
 }
+
+/* ---- Hide scrollbars everywhere (scrolling still works) ---- */
+
+::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}

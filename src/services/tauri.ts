@@ -1,6 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
-  TrackRow, AlbumRow, ArtistRow, PlaylistRow, HistoryRow, RepeatMode, ScanReport,
+  TrackRow,
+  AlbumRow,
+  ArtistRow,
+  PlaylistRow,
+  HistoryRow,
+  RepeatMode,
+  ScanReport,
+  AudioDevice,
 } from "../types/audio";
 import type { Lyrics, ProviderInfo } from "../types/lyrics";
 import type { SearchResult, SearchKind } from "../types/online";
@@ -13,16 +20,20 @@ export const api = {
   getMusicFolder: () => invoke<string | null>("get_music_folder"),
 
   listTracks: () => invoke<TrackRow[]>("list_tracks"),
-  searchTracks: (query: string) => invoke<TrackRow[]>("search_tracks", { query }),
+  searchTracks: (query: string) =>
+    invoke<TrackRow[]>("search_tracks", { query }),
   listAlbums: () => invoke<AlbumRow[]>("list_albums"),
   listAlbumTracks: (album: string, albumArtist: string | null) =>
     invoke<TrackRow[]>("list_album_tracks", { album, albumArtist }),
   listArtists: () => invoke<ArtistRow[]>("list_artists"),
-  listArtistTracks: (artist: string) => invoke<TrackRow[]>("list_artist_tracks", { artist }),
+  listArtistTracks: (artist: string) =>
+    invoke<TrackRow[]>("list_artist_tracks", { artist }),
 
   listPlaylists: () => invoke<PlaylistRow[]>("list_playlists"),
-  createPlaylist: (name: string) => invoke<PlaylistRow>("create_playlist", { name }),
-  renamePlaylist: (id: string, name: string) => invoke<void>("rename_playlist", { id, name }),
+  createPlaylist: (name: string) =>
+    invoke<PlaylistRow>("create_playlist", { name }),
+  renamePlaylist: (id: string, name: string) =>
+    invoke<void>("rename_playlist", { id, name }),
   deletePlaylist: (id: string) => invoke<void>("delete_playlist", { id }),
   addToPlaylist: (playlistId: string, trackId: string) =>
     invoke<void>("add_to_playlist", { playlistId, trackId }),
@@ -31,7 +42,8 @@ export const api = {
   listPlaylistTracks: (playlistId: string) =>
     invoke<TrackRow[]>("list_playlist_tracks", { playlistId }),
 
-  toggleFavorite: (trackId: string) => invoke<boolean>("toggle_favorite", { trackId }),
+  toggleFavorite: (trackId: string) =>
+    invoke<boolean>("toggle_favorite", { trackId }),
   listFavorites: () => invoke<TrackRow[]>("list_favorites"),
   listFavoriteIds: () => invoke<string[]>("list_favorite_ids"),
 
@@ -53,13 +65,23 @@ export const api = {
   setRepeat: (mode: RepeatMode) => invoke<void>("set_repeat", { mode }),
   getPosition: () => invoke<number>("get_position"),
   clearQueue: () => invoke<void>("clear_queue"),
+  listAudioDevices: () => invoke<AudioDevice[]>("list_audio_devices"),
+  getAudioDevice: () => invoke<string | null>("get_audio_device"),
+  setAudioDevice: (device: string | null) =>
+    invoke<string | null>("set_audio_device", { device }),
   setQueueOnly: (queue: string[], index: number) =>
     invoke<void>("set_queue_only", { queue, index }),
   audioCacheClear: () => invoke<number>("audio_cache_clear"),
 
-    lyricsFetch: (path: string, force = false, titleOverride?: string, artistOverride?: string) =>
+  lyricsFetch: (
+    path: string,
+    force = false,
+    titleOverride?: string,
+    artistOverride?: string,
+  ) =>
     invoke<Lyrics | null>("lyrics_fetch", {
-      path, force,
+      path,
+      force,
       titleOverride: titleOverride ?? null,
       artistOverride: artistOverride ?? null,
     }),
@@ -76,7 +98,8 @@ export const api = {
 
   youtubeSearch: (query: string, kind: SearchKind) =>
     invoke<SearchResult[]>("youtube_search", { query, kind }),
-  youtubeSetApiKey: (key: string) => invoke<void>("youtube_set_api_key", { key }),
+  youtubeSetApiKey: (key: string) =>
+    invoke<void>("youtube_set_api_key", { key }),
   youtubeGetApiKey: () => invoke<string | null>("youtube_get_api_key"),
   openExternalUrl: (url: string) => invoke<void>("open_external_url", { url }),
 
@@ -86,20 +109,25 @@ export const api = {
   downloadCancel: (id: string) => invoke<void>("download_cancel", { id }),
   downloadRemove: (id: string) => invoke<void>("download_remove", { id }),
   downloadList: () => invoke<DownloadRow[]>("download_list"),
-  downloadGet: (id: string) => invoke<DownloadRow | null>("download_get", { id }),
-  downloadOpenFolder: (id: string) => invoke<void>("download_open_folder", { id }),
+  downloadGet: (id: string) =>
+    invoke<DownloadRow | null>("download_get", { id }),
+  downloadOpenFolder: (id: string) =>
+    invoke<void>("download_open_folder", { id }),
   downloadGetDir: () => invoke<string>("download_get_dir"),
   downloadSetDir: (dir: string) => invoke<void>("download_set_dir", { dir }),
 
   ytdlpGetPath: () => invoke<string | null>("ytdlp_get_path"),
   ytdlpSetPath: (path: string) => invoke<void>("ytdlp_set_path", { path }),
-  ytdlpGetCookiesFromBrowser: () => invoke<string | null>("ytdlp_get_cookies_from_browser"),
+  ytdlpGetCookiesFromBrowser: () =>
+    invoke<string | null>("ytdlp_get_cookies_from_browser"),
   ytdlpSetCookiesFromBrowser: (browser: string) =>
     invoke<void>("ytdlp_set_cookies_from_browser", { browser }),
   ytdlpGetExtraArgs: () => invoke<string | null>("ytdlp_get_extra_args"),
-  ytdlpSetExtraArgs: (args: string) => invoke<void>("ytdlp_set_extra_args", { args }),
+  ytdlpSetExtraArgs: (args: string) =>
+    invoke<void>("ytdlp_set_extra_args", { args }),
 
   discordGetConfig: () => invoke<DiscordConfig>("discord_get_config"),
-  discordSetConfig: (cfg: DiscordConfig) => invoke<void>("discord_set_config", { cfg }),
+  discordSetConfig: (cfg: DiscordConfig) =>
+    invoke<void>("discord_set_config", { cfg }),
   discordGetStatus: () => invoke<DiscordStatus>("discord_get_status"),
 };

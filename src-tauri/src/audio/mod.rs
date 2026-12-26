@@ -1,3 +1,4 @@
+use cpal::traits::{DeviceTrait, HostTrait};
 use rodio::{Decoder, OutputStream, OutputStreamHandle, Sink};
 use serde::{Deserialize, Serialize};
 use std::fs::File;
@@ -20,6 +21,49 @@ pub enum AudioError {
 #[serde(rename_all = "lowercase")]
 pub enum RepeatMode { Off, All, One }
 
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioDevice {
+    /// Empty string means "system default" (follow whatever the OS picks).
+    pub name: String,
+    pub display_name: String,
+    pub is_default: bool,
+}
+
+pub fn list_output_devices() -> Vec<AudioDevice> {
+    let host = cpal::default_host();
+    let default_name = host.default_output_device().and_then(|d| d.name().ok());
+
+    let mut devices = Vec::new();
+    devices.push(AudioDevice {
+        name: String::new(),
+        display_name: match &default_name {
+            Some(n) => format!("System default ({})", n),
+            None => "System default".to_string(),
+        },
+        is_default: true,
+    });
+
+    if let Ok(iter) = host.output_devices() {
+        for device in iter {
+            if let Ok(name) = device.name() {
+                let is_os_default = default_name.as_deref() == Some(name.as_str());
+                devices.push(AudioDevice {
+                    name: name.clone(),
+                    display_name: if is_os_default {
+                        format!("{} (OS default)", name)
+                    } else {
+                        name
+                    },
+                    is_default: false,
+                });
+            }
+        }
+    }
+
+    devices
+}
+
 struct StreamGuard {
     _shutdown: Sender<()>,
 }
@@ -37,29 +81,84 @@ pub struct AudioEngine {
     _stream_guard: StreamGuard,
 }
 
-impl AudioEngine {
-    pub fn new() -> Result<Self, AudioError> {
-        let (handle_tx, handle_rx) = mpsc::channel::<Result<OutputStreamHandle, String>>();
-        let (shutdown_tx, shutdown_rx) = mpsc::channel::<()>();
+/// Spawn the audio thread for the requested device. Returns the handle,
+/// the shutdown guard, and the name of the device that was *actually*
+/// opened (None if system default was used — including fallback).
+fn spawn_stream_for_device(
+    device_name: Option<&str>,
+) -> Result<(OutputStreamHandle, StreamGuard, Option<String>), AudioError> {
+    let (handle_tx, handle_rx) = mpsc::channel::<Result<(OutputStreamHandle, Option<String>), String>>();
+    let (shutdown_tx, shutdown_rx) = mpsc::channel::<()>();
+    let device_name_owned = device_name.map(String::from);
 
-        std::thread::spawn(move || match OutputStream::try_default() {
-            Ok((stream, handle)) => {
-                if handle_tx.send(Ok(handle)).is_err() {
+    std::thread::spawn(move || {
+        let result: Result<(OutputStream, OutputStreamHandle, Option<String>), String> =
+            match device_name_owned {
+                None => OutputStream::try_default()
+                    .map(|(s, h)| (s, h, None))
+                    .map_err(|e| e.to_string()),
+                Some(name) => {
+                    let host = cpal::default_host();
+                    let device = host.output_devices().ok().and_then(|iter| {
+                        iter.into_iter()
+                            .find(|d| d.name().ok().as_deref() == Some(name.as_str()))
+                    });
+
+                    match device {
+                        Some(d) => match OutputStream::try_from_device(&d) {
+                            Ok((s, h)) => Ok((s, h, Some(name.clone()))),
+                            Err(e) => {
+                                eprintln!(
+                                    "[audio] failed to open '{}': {}, using system default",
+                                    name, e
+                                );
+                                OutputStream::try_default()
+                                    .map(|(s, h)| (s, h, None))
+                                    .map_err(|e2| e2.to_string())
+                            }
+                        },
+                        None => {
+                            eprintln!(
+                                "[audio] device '{}' not found, using system default",
+                                name
+                            );
+                            OutputStream::try_default()
+                                .map(|(s, h)| (s, h, None))
+                                .map_err(|e| e.to_string())
+                        }
+                    }
+                }
+            };
+
+        match result {
+            Ok((stream, handle, actual)) => {
+                if handle_tx.send(Ok((handle, actual))).is_err() {
                     return;
                 }
                 let _ = shutdown_rx.recv();
                 drop(stream);
             }
             Err(e) => {
-                let _ = handle_tx.send(Err(e.to_string()));
+                let _ = handle_tx.send(Err(e));
             }
-        });
+        }
+    });
 
-        let handle = handle_rx
-            .recv()
-            .map_err(|e| AudioError::Device(e.to_string()))?
-            .map_err(AudioError::Device)?;
+    let (handle, actual) = handle_rx
+        .recv()
+        .map_err(|e| AudioError::Device(e.to_string()))?
+        .map_err(AudioError::Device)?;
 
+    Ok((handle, StreamGuard { _shutdown: shutdown_tx }, actual))
+}
+
+impl AudioEngine {
+    pub fn new() -> Result<Self, AudioError> {
+        Self::with_device(None)
+    }
+
+    pub fn with_device(device_name: Option<&str>) -> Result<Self, AudioError> {
+        let (handle, guard, _actual) = spawn_stream_for_device(device_name)?;
         Ok(Self {
             sink: None,
             handle,
@@ -70,8 +169,36 @@ impl AudioEngine {
             repeat: RepeatMode::Off,
             loaded_path: None,
             transcoded_path: None,
-            _stream_guard: StreamGuard { _shutdown: shutdown_tx },
+            _stream_guard: guard,
         })
+    }
+
+    /// Change the output device. Stops current playback, opens the new
+    /// stream, and resumes the same track at the same position.
+    /// Returns the actual device used (None = system default, e.g. fallback).
+    pub fn change_device(&mut self, device_name: Option<String>) -> Result<Option<String>, AudioError> {
+        let current_path = self.loaded_path.clone();
+        let current_position = self.position();
+        let was_playing = self.is_playing();
+
+        self.stop();
+
+        let (handle, guard, actual) = spawn_stream_for_device(device_name.as_deref())?;
+        self.handle = handle;
+        self._stream_guard = guard;
+
+        if let Some(path) = current_path {
+            if self.play_path(&path).is_ok() {
+                if !was_playing {
+                    if let Some(s) = &self.sink {
+                        s.pause();
+                    }
+                }
+                let _ = self.seek(current_position);
+            }
+        }
+
+        Ok(actual)
     }
 
     pub fn set_queue(&mut self, queue: Vec<PathBuf>, index: usize) {
@@ -82,7 +209,6 @@ impl AudioEngine {
     pub fn play_path(&mut self, path: &Path) -> Result<(), AudioError> {
         self.stop();
 
-        // Fast path: symphonia directly.
         let direct_err = match self.try_play_direct(path) {
             Ok(()) => {
                 self.loaded_path = Some(path.to_path_buf());
@@ -91,7 +217,6 @@ impl AudioEngine {
             Err(e) => e,
         };
 
-        // Fallback: ffmpeg transcode → play the WAV.
         match self.try_play_via_ffmpeg(path) {
             Ok(()) => {
                 self.loaded_path = Some(path.to_path_buf());
@@ -146,8 +271,6 @@ impl AudioEngine {
             AudioError::Decode(format!("cache dir creation failed: {}", e))
         })?;
 
-        // Cache key: path + size + mtime → invalidates when the file is
-        // re-downloaded or replaced.
         let meta = std::fs::metadata(path).map_err(|e| {
             AudioError::Decode(format!("metadata: {}", e))
         })?;
@@ -157,16 +280,10 @@ impl AudioEngine {
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
             .map(|d| d.as_secs())
             .unwrap_or(0);
-        let key = fnv1a_hex(&format!(
-            "{}|{}|{}",
-            path.display(),
-            meta.len(),
-            mtime
-        ));
+        let key = fnv1a_hex(&format!("{}|{}|{}", path.display(), meta.len(), mtime));
         let temp_path = cache_dir.join(format!("{}.wav", key));
 
         if !temp_path.exists() {
-            // Write to a partial file so an interrupted transcode is never cached.
             let part_path = cache_dir.join(format!("{}.part", key));
 
             let mut cmd = Command::new(&ffmpeg);
@@ -177,11 +294,10 @@ impl AudioEngine {
                 .arg(&part_path)
                 .stdin(Stdio::null());
 
-            // Don't flash a console window on Windows.
             #[cfg(windows)]
             {
                 use std::os::windows::process::CommandExt;
-                cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+                cmd.creation_flags(0x0800_0000);
             }
 
             let output = cmd
@@ -340,7 +456,6 @@ fn fnv1a_hex(s: &str) -> String {
     format!("{:016x}", hash)
 }
 
-/// Delete every cached transcode. Called by the `audio_cache_clear` command.
 pub fn clear_transcode_cache() -> Result<usize, String> {
     let dir = transcode_cache_dir().map_err(|e| e.to_string())?;
     if !dir.exists() {
