@@ -16,8 +16,8 @@ export default function CompactPanel() {
     return (
       <div className="lyrics-empty">
         <MdMusicOff size={48} className="lyrics-empty-icon" />
-        <div className="lyrics-empty-title">No track playing</div>
-        <div className="lyrics-empty-hint">
+        <div className="lyrics-empty-title center">No track playing</div>
+        <div className="lyrics-empty-hint center">
           Start playing a song to see lyrics here.
         </div>
       </div>
