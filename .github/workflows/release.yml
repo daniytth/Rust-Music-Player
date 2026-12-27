@@ -75,7 +75,7 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: "Desktop Music Player ${{ github.ref_name }}"
           releaseBody: |
-            ## New Release - v1.4.4.1
+            ## New Release - v1.4.5
 
             ### Settings Improvements:
             - Fixed selection menus.
