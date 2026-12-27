@@ -11,7 +11,11 @@ import type {
 } from "../types/audio";
 import type { Lyrics, ProviderInfo } from "../types/lyrics";
 import type { SearchResult, SearchKind } from "../types/online";
-import type { DownloadRow, BrowserInfo } from "../types/downloads";
+import type {
+  DownloadRow,
+  BrowserInfo,
+  YtdlpOptions,
+} from "../types/downloads";
 import type { DiscordConfig, DiscordStatus } from "../types/discord";
 
 export const api = {
@@ -139,6 +143,9 @@ export const api = {
     invoke<void>("ytdlp_set_extra_args", { args }),
   ytdlpAvailableBrowsers: () =>
     invoke<BrowserInfo[]>("ytdlp_available_browsers"),
+  ytdlpGetOptions: () => invoke<YtdlpOptions>("ytdlp_get_options"),
+  ytdlpSetOptions: (options: YtdlpOptions) =>
+    invoke<void>("ytdlp_set_options", { options }),
 
   // ---- Discord ----
   discordGetConfig: () => invoke<DiscordConfig>("discord_get_config"),

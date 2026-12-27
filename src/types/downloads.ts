@@ -23,3 +23,9 @@ export interface BrowserInfo {
   name: string;
   installed: boolean;
 }
+
+export interface YtdlpOptions {
+  format: string; // "m4a" | "mp3" | "opus" | "flac" | "wav" | "best"
+  embedMetadata: boolean;
+  embedThumbnail: boolean;
+}

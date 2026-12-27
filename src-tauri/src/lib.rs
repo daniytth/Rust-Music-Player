@@ -141,6 +141,8 @@ let audio = audio::AudioEngine::with_device(saved_device.as_deref())?;
             commands::downloads::ytdlp_available_browsers,
             commands::downloads::ytdlp_get_extra_args,
             commands::downloads::ytdlp_set_extra_args,
+            commands::downloads::ytdlp_get_options,
+            commands::downloads::ytdlp_set_options,
             commands::discord::discord_get_config,
             commands::discord::discord_set_config,
             commands::discord::discord_get_status,

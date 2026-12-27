@@ -1,13 +1,275 @@
 use super::ProgressEvent;
 use parking_lot::Mutex;
 use rusqlite::Connection;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
+
+// ---- Types ----
+
+#[derive(Serialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserInfo {
+    pub key: String,
+    pub name: String,
+    pub installed: bool,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct YtdlpOptions {
+    /// "m4a" | "mp3" | "opus" | "flac" | "wav" | "best"
+    pub format: String,
+    pub embed_metadata: bool,
+    pub embed_thumbnail: bool,
+}
+
+impl Default for YtdlpOptions {
+    fn default() -> Self {
+        Self {
+            format: "m4a".to_string(),
+            embed_metadata: true,
+            embed_thumbnail: false,
+        }
+    }
+}
+
+// ---- Settings read/write ----
+
+pub fn read_options(conn: &Connection) -> YtdlpOptions {
+    let get = |key: &str| -> Option<String> {
+        conn.query_row(
+            "SELECT value FROM settings WHERE key = ?1",
+            [key],
+            |r| r.get(0),
+        )
+        .ok()
+    };
+    YtdlpOptions {
+        format: get("ytdlp_format").unwrap_or_else(|| "m4a".to_string()),
+        embed_metadata: get("ytdlp_embed_metadata")
+            .map(|v| v != "false")
+            .unwrap_or(true),
+        embed_thumbnail: get("ytdlp_embed_thumbnail")
+            .map(|v| v == "true")
+            .unwrap_or(false),
+    }
+}
+
+pub fn save_options(conn: &Connection, opts: &YtdlpOptions) -> Result<(), String> {
+    let entries: [(&str, String); 3] = [
+        ("ytdlp_format", opts.format.clone()),
+        ("ytdlp_embed_metadata", opts.embed_metadata.to_string()),
+        ("ytdlp_embed_thumbnail", opts.embed_thumbnail.to_string()),
+    ];
+    for (k, v) in entries {
+        conn.execute(
+            "INSERT INTO settings(key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            rusqlite::params![k, v],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+// ---- Browser detection ----
+
+fn make(entries: Vec<(&str, &str, Vec<PathBuf>)>) -> Vec<BrowserInfo> {
+    entries
+        .into_iter()
+        .map(|(key, name, paths)| BrowserInfo {
+            key: key.to_string(),
+            name: name.to_string(),
+            installed: paths.iter().any(|p| p.exists()),
+        })
+        .collect()
+}
+
+pub fn detect_browsers() -> Vec<BrowserInfo> {
+    #[cfg(windows)]
+    {
+        detect_browsers_windows()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        detect_browsers_macos()
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        detect_browsers_linux()
+    }
+}
+
+#[cfg(windows)]
+fn detect_browsers_windows() -> Vec<BrowserInfo> {
+    let local = std::env::var("LOCALAPPDATA").ok().map(PathBuf::from);
+    let pf = std::env::var("ProgramFiles").ok().map(PathBuf::from);
+    let pfx86 = std::env::var("ProgramFiles(x86)").ok().map(PathBuf::from);
+
+    let mut browsers: Vec<(&str, &str, Vec<PathBuf>)> = vec![
+        ("chrome", "Google Chrome", vec![]),
+        ("firefox", "Firefox", vec![]),
+        ("firefox-dev", "Firefox Developer Edition", vec![]),
+        ("zen", "Zen Browser", vec![]),
+        ("edge", "Microsoft Edge", vec![]),
+        ("brave", "Brave", vec![]),
+        ("brave-beta", "Brave Beta", vec![]),
+        ("brave-nightly", "Brave Nightly", vec![]),
+        ("brave-origin", "Brave Origin", vec![]),
+        ("chromium", "Chromium", vec![]),
+        ("helium", "Helium", vec![]),
+        ("phi", "Phi", vec![]),
+        ("opera", "Opera", vec![]),
+        ("opera-gx", "Opera GX", vec![]),
+        ("opera-developer", "Opera Developer", vec![]),
+        ("vivaldi", "Vivaldi", vec![]),
+        ("whale", "Naver Whale", vec![]),
+    ];
+
+    let fill = |b: &mut (&str, &str, Vec<PathBuf>), subpaths: &[&str]| {
+        if let Some(p) = &pf {
+            for s in subpaths { b.2.push(p.join(s)); }
+        }
+        if let Some(p) = &pfx86 {
+            for s in subpaths { b.2.push(p.join(s)); }
+        }
+        if let Some(p) = &local {
+            for s in subpaths { b.2.push(p.join(s)); }
+        }
+    };
+
+    fill(&mut browsers[0], &[
+        "Google\\Chrome\\Application\\chrome.exe",
+        "Google\\Chrome Beta\\Application\\chrome.exe",
+    ]);
+    fill(&mut browsers[1], &["Mozilla Firefox\\firefox.exe"]);
+    fill(&mut browsers[2], &["Firefox Developer Edition\\firefox.exe"]);
+    fill(&mut browsers[3], &[
+        "Zen Browser\\zen.exe",
+        "Programs\\Zen Browser\\zen.exe",
+    ]);
+    fill(&mut browsers[4], &["Microsoft\\Edge\\Application\\msedge.exe"]);
+    fill(&mut browsers[5], &["BraveSoftware\\Brave-Browser\\Application\\brave.exe"]);
+    fill(&mut browsers[6], &["BraveSoftware\\Brave-Browser-Beta\\Application\\brave.exe"]);
+    fill(&mut browsers[7], &["BraveSoftware\\Brave-Browser-Nightly\\Application\\brave.exe"]);
+    fill(&mut browsers[8], &["BraveSoftware\\Brave-Browser-Origin\\Application\\brave.exe"]);
+    fill(&mut browsers[9], &["Chromium\\Application\\chrome.exe"]);
+    fill(&mut browsers[10], &[
+        "Helium\\helium.exe",
+        "Programs\\Helium\\helium.exe",
+    ]);
+    fill(&mut browsers[11], &[
+        "Phi\\phi.exe",
+        "Programs\\Phi\\phi.exe",
+    ]);
+    fill(&mut browsers[12], &["Programs\\Opera\\opera.exe"]);
+    fill(&mut browsers[13], &["Programs\\Opera GX\\opera.exe"]);
+    fill(&mut browsers[14], &["Programs\\Opera Developer\\opera.exe"]);
+    fill(&mut browsers[15], &["Vivaldi\\Application\\vivaldi.exe"]);
+    fill(&mut browsers[16], &["Naver\\Naver Whale\\Application\\whale.exe"]);
+
+    make(browsers)
+}
+
+#[cfg(target_os = "macos")]
+fn detect_browsers_macos() -> Vec<BrowserInfo> {
+    let apps = PathBuf::from("/Applications");
+    let entries: Vec<(&str, &str, Vec<PathBuf>)> = vec![
+        ("chrome",          "Google Chrome",           vec![apps.join("Google Chrome.app")]),
+        ("firefox",         "Firefox",                 vec![apps.join("Firefox.app")]),
+        ("firefox-dev",     "Firefox Developer Edition", vec![apps.join("Firefox Developer Edition.app")]),
+        ("zen",             "Zen Browser",             vec![apps.join("Zen Browser.app")]),
+        ("edge",            "Microsoft Edge",          vec![apps.join("Microsoft Edge.app")]),
+        ("brave",           "Brave",                   vec![apps.join("Brave Browser.app")]),
+        ("brave-beta",      "Brave Beta",              vec![apps.join("Brave Browser Beta.app")]),
+        ("brave-nightly",   "Brave Nightly",           vec![apps.join("Brave Browser Nightly.app")]),
+        ("brave-origin",    "Brave Origin",            vec![apps.join("Brave Browser Origin.app")]),
+        ("chromium",        "Chromium",                vec![apps.join("Chromium.app")]),
+        ("helium",          "Helium",                  vec![apps.join("Helium.app")]),
+        ("phi",             "Phi",                     vec![apps.join("Phi.app")]),
+        ("opera",           "Opera",                   vec![apps.join("Opera.app")]),
+        ("opera-gx",        "Opera GX",                vec![apps.join("Opera GX.app")]),
+        ("opera-developer", "Opera Developer",         vec![apps.join("Opera Developer.app")]),
+        ("vivaldi",         "Vivaldi",                 vec![apps.join("Vivaldi.app")]),
+        ("whale",           "Naver Whale",             vec![apps.join("Whale.app")]),
+        ("safari",          "Safari",                  vec![apps.join("Safari.app")]),
+    ];
+    make(entries)
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn detect_browsers_linux() -> Vec<BrowserInfo> {
+    let entries: Vec<(&str, &str, Vec<PathBuf>)> = vec![
+        ("chrome",          "Google Chrome",   vec![
+            PathBuf::from("/usr/bin/google-chrome"),
+            PathBuf::from("/usr/bin/google-chrome-stable"),
+        ]),
+        ("firefox",         "Firefox",         vec![
+            PathBuf::from("/usr/bin/firefox"),
+            PathBuf::from("/snap/bin/firefox"),
+        ]),
+        ("firefox-dev",     "Firefox Developer Edition", vec![
+            PathBuf::from("/usr/bin/firefox-developer-edition"),
+            PathBuf::from("/opt/firefox-developer-edition/firefox"),
+        ]),
+        ("zen",             "Zen Browser",     vec![
+            PathBuf::from("/usr/bin/zen-browser"),
+            PathBuf::from("/opt/zen/zen"),
+        ]),
+        ("edge",            "Microsoft Edge",  vec![
+            PathBuf::from("/usr/bin/microsoft-edge"),
+            PathBuf::from("/usr/bin/microsoft-edge-stable"),
+        ]),
+        ("brave",           "Brave",           vec![
+            PathBuf::from("/usr/bin/brave-browser"),
+            PathBuf::from("/usr/bin/brave-browser-stable"),
+        ]),
+        ("brave-beta",      "Brave Beta",      vec![PathBuf::from("/usr/bin/brave-browser-beta")]),
+        ("brave-nightly",   "Brave Nightly",   vec![PathBuf::from("/usr/bin/brave-browser-nightly")]),
+        ("brave-origin",    "Brave Origin",    vec![PathBuf::from("/usr/bin/brave-browser-origin")]),
+        ("chromium",        "Chromium",        vec![
+            PathBuf::from("/usr/bin/chromium"),
+            PathBuf::from("/usr/bin/chromium-browser"),
+            PathBuf::from("/snap/bin/chromium"),
+        ]),
+        ("helium",          "Helium",          vec![PathBuf::from("/usr/bin/helium-browser")]),
+        ("phi",             "Phi",             vec![PathBuf::from("/usr/bin/phi-browser")]),
+        ("opera",           "Opera",           vec![PathBuf::from("/usr/bin/opera")]),
+        ("opera-gx",        "Opera GX",        vec![PathBuf::from("/usr/bin/opera-gx")]),
+        ("opera-developer", "Opera Developer", vec![PathBuf::from("/usr/bin/opera-developer")]),
+        ("vivaldi",         "Vivaldi",         vec![
+            PathBuf::from("/usr/bin/vivaldi"),
+            PathBuf::from("/usr/bin/vivaldi-stable"),
+        ]),
+        ("whale",           "Naver Whale",     vec![
+            PathBuf::from("/usr/bin/whale"),
+            PathBuf::from("/usr/bin/naver-whale"),
+        ]),
+    ];
+    make(entries)
+}
+
+/// Translate an internal browser key to the value yt-dlp expects.
+/// Derivative browsers map to their base key — yt-dlp's default profile
+/// for the base key may not match the derivative's channel, in which case
+/// the caller should override with `--cookies-from-browser KEY:PATH` in
+/// the Advanced arguments section.
+fn ytdlp_browser_key(user_key: &str) -> &str {
+    match user_key {
+        "firefox-dev" | "zen" => "firefox",
+        "brave-beta" | "brave-nightly" | "brave-origin" => "brave",
+        "opera-gx" | "opera-developer" => "opera",
+        "helium" | "phi" => "chromium",
+        other => other,
+    }
+}
+
+// ---- yt-dlp discovery ----
 
 pub fn find_ytdlp(conn: &Connection) -> Option<PathBuf> {
     if let Ok(p) = conn.query_row(
@@ -110,107 +372,8 @@ fn split_args(s: &str) -> Vec<String> {
     args
 }
 
-// ---- Browser detection ----
-
-#[derive(Serialize, Debug, Clone)]
-#[serde(rename_all = "camelCase")]
-pub struct BrowserInfo {
-    /// Value to pass to `--cookies-from-browser` (e.g. "chrome", "firefox").
-    pub key: String,
-    /// Human-readable name.
-    pub name: String,
-    /// Whether an executable for this browser appears to be installed.
-    pub installed: bool,
-}
-
-pub fn detect_browsers() -> Vec<BrowserInfo> {
-    let candidates: Vec<(&str, &str, Vec<PathBuf>)> = if cfg!(windows) {
-        let local = std::env::var("LOCALAPPDATA").ok().map(PathBuf::from);
-        let program_files = std::env::var("ProgramFiles").ok().map(PathBuf::from);
-        let program_files_x86 = std::env::var("ProgramFiles(x86)").ok().map(PathBuf::from);
-
-        let mut chrome = Vec::new();
-        let mut firefox = Vec::new();
-        let mut edge = Vec::new();
-        let mut brave = Vec::new();
-        let mut chromium = Vec::new();
-        let mut opera = Vec::new();
-        let mut vivaldi = Vec::new();
-
-        if let Some(pf) = &program_files {
-            chrome.push(pf.join("Google\\Chrome\\Application\\chrome.exe"));
-            firefox.push(pf.join("Mozilla Firefox\\firefox.exe"));
-            brave.push(pf.join("BraveSoftware\\Brave-Browser\\Application\\brave.exe"));
-            chromium.push(pf.join("Chromium\\Application\\chrome.exe"));
-        }
-        if let Some(pfx86) = &program_files_x86 {
-            chrome.push(pfx86.join("Google\\Chrome\\Application\\chrome.exe"));
-            firefox.push(pfx86.join("Mozilla Firefox\\firefox.exe"));
-            edge.push(pfx86.join("Microsoft\\Edge\\Application\\msedge.exe"));
-        }
-        if let Some(la) = &local {
-            chrome.push(la.join("Google\\Chrome\\Application\\chrome.exe"));
-            opera.push(la.join("Programs\\Opera\\launcher.exe"));
-            vivaldi.push(la.join("Vivaldi\\Application\\vivaldi.exe"));
-        }
-
-        vec![
-            ("chrome", "Google Chrome", chrome),
-            ("firefox", "Firefox", firefox),
-            ("edge", "Microsoft Edge", edge),
-            ("brave", "Brave", brave),
-            ("chromium", "Chromium", chromium),
-            ("opera", "Opera", opera),
-            ("vivaldi", "Vivaldi", vivaldi),
-        ]
-    } else if cfg!(target_os = "macos") {
-        vec![
-            ("chrome", "Google Chrome", vec![PathBuf::from("/Applications/Google Chrome.app")]),
-            ("firefox", "Firefox", vec![PathBuf::from("/Applications/Firefox.app")]),
-            ("edge", "Microsoft Edge", vec![PathBuf::from("/Applications/Microsoft Edge.app")]),
-            ("brave", "Brave", vec![PathBuf::from("/Applications/Brave Browser.app")]),
-            ("chromium", "Chromium", vec![PathBuf::from("/Applications/Chromium.app")]),
-            ("opera", "Opera", vec![PathBuf::from("/Applications/Opera.app")]),
-            ("vivaldi", "Vivaldi", vec![PathBuf::from("/Applications/Vivaldi.app")]),
-            ("safari", "Safari", vec![PathBuf::from("/Applications/Safari.app")]),
-        ]
-    } else {
-        vec![
-            ("chrome", "Google Chrome", vec![
-                PathBuf::from("/usr/bin/google-chrome"),
-                PathBuf::from("/usr/bin/google-chrome-stable"),
-            ]),
-            ("firefox", "Firefox", vec![
-                PathBuf::from("/usr/bin/firefox"),
-                PathBuf::from("/snap/bin/firefox"),
-            ]),
-            ("chromium", "Chromium", vec![
-                PathBuf::from("/usr/bin/chromium"),
-                PathBuf::from("/usr/bin/chromium-browser"),
-                PathBuf::from("/snap/bin/chromium"),
-            ]),
-            ("brave", "Brave", vec![PathBuf::from("/usr/bin/brave-browser")]),
-            ("edge", "Microsoft Edge", vec![PathBuf::from("/usr/bin/microsoft-edge")]),
-            ("opera", "Opera", vec![PathBuf::from("/usr/bin/opera")]),
-            ("vivaldi", "Vivaldi", vec![PathBuf::from("/usr/bin/vivaldi")]),
-        ]
-    };
-
-    candidates
-        .into_iter()
-        .map(|(key, name, paths)| BrowserInfo {
-            key: key.to_string(),
-            name: name.to_string(),
-            installed: paths.iter().any(|p| p.exists()),
-        })
-        .collect()
-}
-
 // ---- Cookie error detection ----
 
-/// Detect whether a yt-dlp stderr log looks like a cookie-extraction failure.
-/// Conservative — only matches well-known yt-dlp messages so we don't retry
-/// for unrelated failures.
 fn is_cookie_error(stderr_lines: &[String]) -> bool {
     let joined = stderr_lines.join("\n").to_lowercase();
     if joined.contains("failed to decrypt") {
@@ -243,6 +406,7 @@ struct AttemptOutcome {
     exit_code: Option<i32>,
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn run_once(
     app: &AppHandle,
     id: &str,
@@ -252,7 +416,16 @@ async fn run_once(
     ffmpeg_available: bool,
     cookies_browser: Option<&str>,
     extra_args: Option<&str>,
+    opts: &YtdlpOptions,
 ) -> AttemptOutcome {
+    // Compute effective audio format. Certain combos need forced conversion:
+    //  - "wav" can't embed thumbnails
+    //  - "best" might yield webm, which can't embed thumbnails without mkvtoolnix
+    let mut effective_format = opts.format.clone();
+    if opts.embed_thumbnail && (effective_format == "wav" || effective_format == "best") {
+        effective_format = "m4a".to_string();
+    }
+
     let mut cmd = Command::new(ytdlp_path);
     cmd.arg("--no-playlist")
         .arg("--newline")
@@ -264,15 +437,26 @@ async fn run_once(
         .arg("-f").arg("bestaudio[ext=m4a]/bestaudio[ext=opus]/bestaudio/best");
 
     if ffmpeg_available {
-        cmd.arg("--extract-audio")
-            .arg("--audio-format").arg("m4a")
-            .arg("--audio-quality").arg("0")
-            .arg("--embed-metadata");
+        // Always convert to the chosen format EXCEPT when user explicitly
+        // chose "best" and no thumbnail is requested.
+        if effective_format != "best" {
+            cmd.arg("-x")
+                .arg("--audio-format").arg(&effective_format)
+                .arg("--audio-quality").arg("0");
+        }
+        if opts.embed_metadata {
+            cmd.arg("--embed-metadata");
+        }
+        if opts.embed_thumbnail {
+            cmd.arg("--embed-thumbnail");
+        }
     }
 
     if let Some(b) = cookies_browser {
-        if !b.trim().is_empty() {
-            cmd.arg("--cookies-from-browser").arg(b.trim());
+        let b = b.trim();
+        if !b.is_empty() {
+            let key = ytdlp_browser_key(b);
+            cmd.arg("--cookies-from-browser").arg(key);
         }
     }
 
@@ -363,8 +547,6 @@ async fn run_once(
     }
 }
 
-/// Interpret an AttemptOutcome as final success or failure, including the
-/// "postprocessing failed but file exists" fallback.
 fn interpret_outcome(outcome: &AttemptOutcome) -> Result<PathBuf, String> {
     if outcome.success {
         return match &outcome.filepath {
@@ -405,6 +587,7 @@ pub async fn run(
     let ffmpeg_available = has_ffmpeg();
     let cookie_setting = read_cookie_setting(&db);
     let extra_args = read_extra_args(&db);
+    let opts = read_options(&db.lock());
 
     {
         let conn = db.lock();
@@ -424,36 +607,27 @@ pub async fn run(
         },
     );
 
-    // Attempt 1: with cookies if configured
     let outcome1 = run_once(
         &app, &id, &ytdlp_path, &url, &output_template_str,
         ffmpeg_available,
         cookie_setting.as_deref(),
         extra_args.as_deref(),
+        &opts,
     ).await;
 
-    // Retry without cookies if the failure looks cookie-related
     let had_cookies = cookie_setting.as_deref().map(|s| !s.trim().is_empty()).unwrap_or(false);
     let final_outcome = if !outcome1.success && had_cookies && is_cookie_error(&outcome1.stderr_lines) {
         eprintln!(
             "[yt-dlp] Cookie extraction failed (browser={:?}), retrying without cookies",
             cookie_setting
         );
-        let outcome2 = run_once(
+        run_once(
             &app, &id, &ytdlp_path, &url, &output_template_str,
             ffmpeg_available,
             None,
             extra_args.as_deref(),
-        ).await;
-
-        // If both failed, prefer the retry's error if the original was just
-        // a cookie error — the retry likely hit the real blocker (e.g. video
-        // requires auth).
-        if !outcome2.success && !is_cookie_error(&outcome2.stderr_lines) {
-            outcome2
-        } else {
-            outcome2
-        }
+            &opts,
+        ).await
     } else {
         outcome1
     };

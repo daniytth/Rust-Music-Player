@@ -308,3 +308,18 @@ fn open_in_file_manager(path: &Path) {
 pub fn ytdlp_available_browsers() -> Result<Vec<ytdlp::BrowserInfo>, String> {
     Ok(ytdlp::detect_browsers())
 }
+
+#[tauri::command]
+pub fn ytdlp_get_options(state: State<'_, AppState>) -> Result<ytdlp::YtdlpOptions, String> {
+    let conn = state.db.lock();
+    Ok(ytdlp::read_options(&conn))
+}
+
+#[tauri::command]
+pub fn ytdlp_set_options(
+    options: ytdlp::YtdlpOptions,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let conn = state.db.lock();
+    ytdlp::save_options(&conn, &options)
+}

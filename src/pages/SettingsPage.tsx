@@ -13,7 +13,7 @@ import { useLyrics } from "../stores/lyrics";
 import { useDiscord } from "../stores/discord";
 import type { ProviderInfo } from "../types/lyrics";
 import type { AudioDevice } from "../types/audio";
-import type { BrowserInfo } from "../types/downloads";
+import type { BrowserInfo, YtdlpOptions } from "../types/downloads";
 import UpdateChecker from "../components/UpdateChecker";
 
 type SettingsTab = "playback" | "downloads" | "lyrics" | "discord" | "updates";
@@ -24,6 +24,15 @@ const TABS: { id: SettingsTab; label: string; Icon: IconType }[] = [
   { id: "lyrics", label: "Lyrics", Icon: MdMic },
   { id: "discord", label: "Discord", Icon: SiDiscord },
   { id: "updates", label: "Updates", Icon: MdSystemUpdate },
+];
+
+const FORMATS: { value: string; label: string }[] = [
+  { value: "m4a", label: "M4A (AAC) — most compatible" },
+  { value: "mp3", label: "MP3 — universal" },
+  { value: "opus", label: "Opus — best quality/size" },
+  { value: "flac", label: "FLAC — lossless" },
+  { value: "wav", label: "WAV — uncompressed" },
+  { value: "best", label: "Original container — no re-encode" },
 ];
 
 export default function SettingsPage() {
@@ -50,6 +59,12 @@ export default function SettingsPage() {
 
   const [ytdlpExtra, setYtdlpExtra] = useState("");
   const [ytdlpExtraSaved, setYtdlpExtraSaved] = useState(false);
+
+  const [ytdlpOptions, setYtdlpOptions] = useState<YtdlpOptions>({
+    format: "m4a",
+    embedMetadata: true,
+    embedThumbnail: false,
+  });
 
   const [cookiesFrom, setCookiesFrom] = useState("");
   const [cookiesSaved, setCookiesSaved] = useState(false);
@@ -84,6 +99,10 @@ export default function SettingsPage() {
     api
       .ytdlpAvailableBrowsers()
       .then(setBrowsers)
+      .catch(() => {});
+    api
+      .ytdlpGetOptions()
+      .then(setYtdlpOptions)
       .catch(() => {});
     api.lrcredGetUserAgent().then((ua) => setLrcredUa(ua ?? ""));
     api
@@ -159,6 +178,15 @@ export default function SettingsPage() {
     setTimeout(() => setYtdlpExtraSaved(false), 2000);
   }
 
+  async function updateYtdlpOptions(next: YtdlpOptions) {
+    setYtdlpOptions(next);
+    try {
+      await api.ytdlpSetOptions(next);
+    } catch (e) {
+      console.error("Failed to save yt-dlp options:", e);
+    }
+  }
+
   async function saveCookies() {
     await api.ytdlpSetCookiesFromBrowser(cookiesFrom.trim());
     setCookiesSaved(true);
@@ -218,6 +246,54 @@ export default function SettingsPage() {
     fontFamily: "var(--md-font-mono)",
     fontSize: "0.9em",
   };
+
+  // Toggle switch — inline styled since we don't have a component library
+  function Switch({
+    checked,
+    onChange,
+    disabled,
+  }: {
+    checked: boolean;
+    onChange: (v: boolean) => void;
+    disabled?: boolean;
+  }) {
+    return (
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        disabled={disabled}
+        onClick={() => !disabled && onChange(!checked)}
+        style={{
+          width: 40,
+          height: 22,
+          borderRadius: 11,
+          padding: 2,
+          border: "none",
+          background: checked
+            ? "var(--md-primary)"
+            : "var(--md-surface-variant)",
+          position: "relative",
+          cursor: disabled ? "not-allowed" : "pointer",
+          opacity: disabled ? 0.5 : 1,
+          transition: "background 150ms ease",
+          display: "inline-flex",
+          alignItems: "center",
+        }}
+      >
+        <span
+          style={{
+            width: 18,
+            height: 18,
+            borderRadius: "50%",
+            background: checked ? "var(--md-on-primary)" : "var(--md-outline)",
+            transform: checked ? "translateX(18px)" : "translateX(0)",
+            transition: "transform 150ms ease",
+          }}
+        />
+      </button>
+    );
+  }
 
   return (
     <section>
@@ -352,6 +428,9 @@ export default function SettingsPage() {
   }
 
   function renderDownloadsTab() {
+    const canEmbedThumbnail =
+      ytdlpOptions.format !== "wav" && ytdlpOptions.format !== "best";
+
     return (
       <>
         <h2>Download directory</h2>
@@ -602,7 +681,7 @@ export default function SettingsPage() {
           style={{
             fontSize: 13,
             color: "var(--md-on-surface-variant)",
-            margin: "0 0 12px",
+            margin: "0 0 20px",
           }}
         >
           {ytdlpDetected ? (
@@ -614,22 +693,33 @@ export default function SettingsPage() {
           )}
         </p>
 
-        <div style={{ marginBottom: 8 }}>
+        <h3>Download format &amp; tagging</h3>
+        <div style={{ marginBottom: 16 }}>
           <label style={{ display: "block", fontSize: 13, marginBottom: 4 }}>
-            Extra yt-dlp arguments
+            File type
           </label>
-          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-            <input
-              style={inputStyle}
-              value={ytdlpExtra}
-              onChange={(e) => setYtdlpExtra(e.target.value)}
-              placeholder="e.g. -x --audio-format mp3"
-            />
-            <button onClick={saveYtdlpExtra}>Save</button>
-            {ytdlpExtraSaved && (
-              <span style={{ color: "var(--md-primary)" }}>Saved ✓</span>
-            )}
-          </div>
+          <select
+            value={ytdlpOptions.format}
+            onChange={(e) =>
+              updateYtdlpOptions({ ...ytdlpOptions, format: e.target.value })
+            }
+            style={{
+              padding: "8px 12px",
+              borderRadius: 8,
+              border: "1px solid var(--md-outline)",
+              background: "var(--md-surface)",
+              color: "var(--md-on-surface)",
+              minWidth: 280,
+              maxWidth: 400,
+              width: "100%",
+            }}
+          >
+            {FORMATS.map((f) => (
+              <option key={f.value} value={f.value}>
+                {f.label}
+              </option>
+            ))}
+          </select>
           <small
             style={{
               display: "block",
@@ -638,33 +728,65 @@ export default function SettingsPage() {
               lineHeight: 1.6,
             }}
           >
-            Defaults applied automatically:{" "}
-            <code style={codeStyle}>
-              -f bestaudio[ext=m4a]/bestaudio[ext=opus]/bestaudio/best
-            </code>
-            ,{" "}
-            <code style={codeStyle}>
-              -x --audio-format m4a --audio-quality 0 --embed-metadata
-            </code>{" "}
-            (when ffmpeg is installed).
-            <br />
-            Your arguments are appended after the defaults, so conflicting flags
-            override them.
-            <br />
-            Common overrides:
-            <br />· <code style={codeStyle}>--audio-format mp3</code> — output
-            MP3 instead of M4A
-            <br />· <code style={codeStyle}>--audio-format opus</code> — output
-            Opus instead of M4A
-            <br />· <code style={codeStyle}>--restrict-filenames</code> —
-            ASCII-only filenames
-            <br />· <code style={codeStyle}>--embed-thumbnail</code> — add cover
-            art (works for mp3/m4a only)
-            <br />· <code style={codeStyle}>--no-embed-metadata</code> — skip
-            metadata embedding
+            Converting formats requires ffmpeg. "Original container" keeps the
+            source (usually WebM or M4A) without re-encoding.
           </small>
         </div>
 
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 12,
+            marginBottom: 8,
+          }}
+        >
+          <Switch
+            checked={ytdlpOptions.embedMetadata}
+            onChange={(v) =>
+              updateYtdlpOptions({ ...ytdlpOptions, embedMetadata: v })
+            }
+          />
+          <div>
+            <div style={{ fontSize: 14 }}>Embed metadata</div>
+            <div
+              style={{ fontSize: 12, color: "var(--md-on-surface-variant)" }}
+            >
+              Writes title, artist, album into the file's tags.
+            </div>
+          </div>
+        </div>
+
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 12,
+            marginBottom: 8,
+          }}
+        >
+          <Switch
+            checked={ytdlpOptions.embedThumbnail}
+            onChange={(v) =>
+              updateYtdlpOptions({ ...ytdlpOptions, embedThumbnail: v })
+            }
+            disabled={!canEmbedThumbnail}
+          />
+          <div>
+            <div style={{ fontSize: 14 }}>Embed thumbnail</div>
+            <div
+              style={{ fontSize: 12, color: "var(--md-on-surface-variant)" }}
+            >
+              {canEmbedThumbnail
+                ? "Downloads the video thumbnail and sets it as cover art."
+                : "WAV and original container can't embed thumbnails. Pick M4A, MP3, Opus, or FLAC to enable."}
+            </div>
+          </div>
+        </div>
+
+        <div style={{ marginBottom: 20 }} />
+
+        <h3>Cookies</h3>
         <div
           style={{
             display: "flex",
@@ -702,7 +824,7 @@ export default function SettingsPage() {
           style={{
             fontSize: 12,
             color: "var(--md-on-surface-variant)",
-            margin: "0 0 24px",
+            margin: "0 0 8px",
           }}
         >
           Cookies are only needed for age-restricted or private videos. If
@@ -711,6 +833,72 @@ export default function SettingsPage() {
           cookies and they keep failing: close the browser and retry, or switch
           to Firefox.
         </p>
+        <p
+          style={{
+            fontSize: 12,
+            color: "var(--md-on-surface-variant)",
+            margin: "0 0 20px",
+          }}
+        >
+          <strong>Derivative browsers:</strong> Firefox Developer Edition, Zen,
+          and the Brave / Opera channels map to their base browser's default
+          profile, which may not match the channel you selected. If cookies fail
+          for a derivative, set a custom profile in Advanced arguments below
+          (e.g.{" "}
+          <code style={codeStyle}>
+            --cookies-from-browser
+            "brave:C:\Users\you\AppData\Local\BraveSoftware\Brave-Browser-Beta\User
+            Data\Default"
+          </code>
+          ).
+        </p>
+
+        <details
+          style={{
+            margin: "8px 0 24px",
+            padding: "12px 16px",
+            borderRadius: 8,
+            background: "var(--md-surface-variant)",
+          }}
+        >
+          <summary style={{ cursor: "pointer", fontWeight: 500, fontSize: 14 }}>
+            Advanced — extra yt-dlp arguments
+          </summary>
+          <div style={{ marginTop: 12 }}>
+            <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+              <input
+                style={inputStyle}
+                value={ytdlpExtra}
+                onChange={(e) => setYtdlpExtra(e.target.value)}
+                placeholder="e.g. --restrict-filenames"
+              />
+              <button onClick={saveYtdlpExtra}>Save</button>
+              {ytdlpExtraSaved && (
+                <span style={{ color: "var(--md-primary)" }}>Saved ✓</span>
+              )}
+            </div>
+            <small
+              style={{
+                display: "block",
+                color: "var(--md-on-surface-variant)",
+                marginTop: 6,
+                lineHeight: 1.6,
+              }}
+            >
+              Appended after all other flags. Conflicts override the structured
+              options above (e.g. a second{" "}
+              <code style={codeStyle}>--audio-format</code> here wins). Useful
+              for: custom browser profiles (
+              <code style={codeStyle}>
+                --cookies-from-browser "firefox:C:\...\xyz.default"
+              </code>
+              ),
+              <code style={codeStyle}>--restrict-filenames</code>,
+              <code style={codeStyle}>--playlist-items 1-10</code>,
+              <code style={codeStyle}>--sponsorblock-remove sponsor</code>.
+            </small>
+          </div>
+        </details>
       </>
     );
   }
