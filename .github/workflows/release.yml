@@ -75,14 +75,14 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: "Desktop Music Player ${{ github.ref_name }}"
           releaseBody: |
-            ## New Release - v1.4.5
+            ## New Release - v1.5.0
 
-            ### Settings Improvements:
-            - Fixed selection menus.
-
-            ### Lyrics Improvements:
-            - Fixed ttml parsing.
-            - Fixed Compact panel when lyrics is not found(moved to the center).
+            ## New Features:
+            - **Audio:**
+              - Playback Speed
+              - ReplayGain
+              - Sleep timer
+              - Pipeline
 
             ### Installation:
 

@@ -15,11 +15,15 @@ use std::sync::Arc;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 
+use crate::audio::sleep_timer::{SleepTimerKind, SleepTimerState};
+use crate::audio::RgMode;
+
 pub struct AppState {
     pub audio: Arc<Mutex<audio::AudioEngine>>,
     pub db: Arc<Mutex<rusqlite::Connection>>,
     pub downloads: Arc<downloads::DownloadManager>,
     pub discord: Arc<discord::DiscordManager>,
+    pub sleep_timer: Arc<Mutex<Option<SleepTimerState>>>,
 }
 
 #[derive(Clone, Serialize)]
@@ -48,14 +52,34 @@ pub fn run() {
             }
 
             let saved_device: Option<String> = db
-    .query_row(
-        "SELECT value FROM settings WHERE key = 'audio_device'",
-        [],
-        |r| r.get::<_, String>(0),
-    )
-    .ok()
-    .filter(|s| !s.is_empty());
-let audio = audio::AudioEngine::with_device(saved_device.as_deref())?;
+                .query_row(
+                    "SELECT value FROM settings WHERE key = 'audio_device'",
+                    [],
+                    |r| r.get::<_, String>(0),
+                )
+                .ok()
+                .filter(|s| !s.is_empty());
+
+            let mut audio = audio::AudioEngine::with_device(saved_device.as_deref())?;
+
+            // Load persisted playback options (v1.5.0).
+            if let Ok(speed_str) = db.query_row(
+                "SELECT value FROM settings WHERE key = 'playback_speed'",
+                [],
+                |r| r.get::<_, String>(0),
+            ) {
+                if let Ok(speed) = speed_str.parse::<f32>() {
+                    let _ = audio.set_speed(speed);
+                }
+            }
+            if let Ok(mode_str) = db.query_row(
+                "SELECT value FROM settings WHERE key = 'replaygain_mode'",
+                [],
+                |r| r.get::<_, String>(0),
+            ) {
+                let _ = audio.set_replaygain_mode(RgMode::from_str(&mode_str));
+            }
+
             let audio_arc = Arc::new(Mutex::new(audio));
             let db_arc = Arc::new(Mutex::new(db));
             let downloads = Arc::new(downloads::DownloadManager::new(
@@ -63,14 +87,18 @@ let audio = audio::AudioEngine::with_device(saved_device.as_deref())?;
                 app.handle().clone(),
             ));
             let discord = Arc::new(discord::DiscordManager::new());
+            let sleep_timer: Arc<Mutex<Option<SleepTimerState>>> = Arc::new(Mutex::new(None));
+
             app.manage(AppState {
                 audio: audio_arc.clone(),
                 db: db_arc.clone(),
                 downloads,
                 discord: discord.clone(),
+                sleep_timer: sleep_timer.clone(),
             });
             discord.spawn(app.handle().clone(), audio_arc.clone(), db_arc.clone());
-            spawn_advance_thread(app.handle().clone(), audio_arc, db_arc);
+            spawn_advance_thread(app.handle().clone(), audio_arc.clone(), db_arc, sleep_timer.clone());
+            spawn_sleep_timer_ticker(app.handle().clone(), audio_arc, sleep_timer);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -112,6 +140,12 @@ let audio = audio::AudioEngine::with_device(saved_device.as_deref())?;
             commands::list_audio_devices,
             commands::get_audio_device,
             commands::set_audio_device,
+            commands::get_playback_options,
+            commands::set_playback_speed,
+            commands::set_replaygain_mode,
+            commands::sleep_timer_get,
+            commands::sleep_timer_set,
+            commands::sleep_timer_cancel,
             commands::lyrics::lyrics_fetch,
             commands::lyrics::lyrics_cache_clear,
             commands::lyrics::lyrics_providers_list,
@@ -155,16 +189,34 @@ fn spawn_advance_thread(
     handle: AppHandle,
     audio: Arc<Mutex<audio::AudioEngine>>,
     db: Arc<Mutex<rusqlite::Connection>>,
+    sleep_timer: Arc<Mutex<Option<SleepTimerState>>>,
 ) {
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_millis(250));
+
+        // v1.5.0: End-of-track sleep timer — if the current track finished
+        // and the timer is set, stop instead of advancing to next.
+        let finished = audio.lock().is_finished();
+        if finished {
+            let is_eot = {
+                let st = sleep_timer.lock();
+                matches!(st.as_ref().map(|s| &s.kind), Some(SleepTimerKind::EndOfTrack))
+            };
+            if is_eot {
+                *sleep_timer.lock() = None;
+                audio.lock().stop();
+                let _ = handle.emit("sleep-timer:triggered", ());
+                let _ = handle.emit("player:stopped", ());
+                continue;
+            }
+        }
+
         let should_advance = {
             let engine = audio.lock();
             engine.is_finished() && !engine.queue().is_empty()
         };
-        if !should_advance {
-            continue;
-        }
+        if !should_advance { continue; }
+
         let mut engine = audio.lock();
         let Some(path) = engine.play_next() else { continue };
         let index = engine.index();
@@ -187,5 +239,36 @@ fn spawn_advance_thread(
                 track_id,
             },
         );
+    });
+}
+
+fn spawn_sleep_timer_ticker(
+    handle: AppHandle,
+    audio: Arc<Mutex<audio::AudioEngine>>,
+    sleep_timer: Arc<Mutex<Option<SleepTimerState>>>,
+) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(1));
+
+        let info = {
+            let st = sleep_timer.lock();
+            st.clone()
+        };
+        let Some(state) = info else { continue };
+
+        // EndOfTrack timers are handled by the advance thread — only tick
+        // and fire for the minutes-based ones here.
+        if !matches!(state.kind, SleepTimerKind::Minutes(_)) {
+            continue;
+        }
+
+        if state.is_expired() {
+            audio.lock().pause();
+            *sleep_timer.lock() = None;
+            let _ = handle.emit("sleep-timer:triggered", ());
+            let _ = handle.emit("player:stopped", ());
+        } else if let Some(remaining) = state.remaining_secs() {
+            let _ = handle.emit("sleep-timer:tick", remaining);
+        }
     });
 }

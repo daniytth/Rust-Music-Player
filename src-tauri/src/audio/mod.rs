@@ -1,6 +1,6 @@
 use cpal::traits::{DeviceTrait, HostTrait};
-use rodio::{Decoder, OutputStream, OutputStreamHandle, Sink};
-use serde::{Deserialize, Serialize};
+use rodio::{Decoder, OutputStream, OutputStreamHandle, Sink, Source};
+use serde::Serialize;
 use std::fs::File;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
@@ -8,6 +8,13 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, Sender};
 use std::time::Duration;
 use thiserror::Error;
+
+mod pipeline;
+mod replaygain;
+pub mod sleep_timer;
+
+use pipeline::{build_source, BoxedSource, SourceOpts};
+pub use replaygain::RgMode;
 
 #[derive(Debug, Error)]
 pub enum AudioError {
@@ -17,17 +24,23 @@ pub enum AudioError {
     #[error("seek not supported")] SeekUnsupported,
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum RepeatMode { Off, All, One }
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AudioDevice {
-    /// Empty string means "system default" (follow whatever the OS picks).
     pub name: String,
     pub display_name: String,
     pub is_default: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaybackOptions {
+    pub speed: f32,
+    pub replaygain_mode: RgMode,
 }
 
 pub fn list_output_devices() -> Vec<AudioDevice> {
@@ -78,12 +91,11 @@ pub struct AudioEngine {
     repeat: RepeatMode,
     loaded_path: Option<PathBuf>,
     transcoded_path: Option<PathBuf>,
+    speed: f32,
+    replaygain_mode: RgMode,
     _stream_guard: StreamGuard,
 }
 
-/// Spawn the audio thread for the requested device. Returns the handle,
-/// the shutdown guard, and the name of the device that was *actually*
-/// opened (None if system default was used — including fallback).
 fn spawn_stream_for_device(
     device_name: Option<&str>,
 ) -> Result<(OutputStreamHandle, StreamGuard, Option<String>), AudioError> {
@@ -108,20 +120,14 @@ fn spawn_stream_for_device(
                         Some(d) => match OutputStream::try_from_device(&d) {
                             Ok((s, h)) => Ok((s, h, Some(name.clone()))),
                             Err(e) => {
-                                eprintln!(
-                                    "[audio] failed to open '{}': {}, using system default",
-                                    name, e
-                                );
+                                eprintln!("[audio] failed to open '{}': {}, using system default", name, e);
                                 OutputStream::try_default()
                                     .map(|(s, h)| (s, h, None))
                                     .map_err(|e2| e2.to_string())
                             }
                         },
                         None => {
-                            eprintln!(
-                                "[audio] device '{}' not found, using system default",
-                                name
-                            );
+                            eprintln!("[audio] device '{}' not found, using system default", name);
                             OutputStream::try_default()
                                 .map(|(s, h)| (s, h, None))
                                 .map_err(|e| e.to_string())
@@ -132,15 +138,11 @@ fn spawn_stream_for_device(
 
         match result {
             Ok((stream, handle, actual)) => {
-                if handle_tx.send(Ok((handle, actual))).is_err() {
-                    return;
-                }
+                if handle_tx.send(Ok((handle, actual))).is_err() { return; }
                 let _ = shutdown_rx.recv();
                 drop(stream);
             }
-            Err(e) => {
-                let _ = handle_tx.send(Err(e));
-            }
+            Err(e) => { let _ = handle_tx.send(Err(e)); }
         }
     });
 
@@ -169,13 +171,12 @@ impl AudioEngine {
             repeat: RepeatMode::Off,
             loaded_path: None,
             transcoded_path: None,
+            speed: 1.0,
+            replaygain_mode: RgMode::Off,
             _stream_guard: guard,
         })
     }
 
-    /// Change the output device. Stops current playback, opens the new
-    /// stream, and resumes the same track at the same position.
-    /// Returns the actual device used (None = system default, e.g. fallback).
     pub fn change_device(&mut self, device_name: Option<String>) -> Result<Option<String>, AudioError> {
         let current_path = self.loaded_path.clone();
         let current_position = self.position();
@@ -190,9 +191,7 @@ impl AudioEngine {
         if let Some(path) = current_path {
             if self.play_path(&path).is_ok() {
                 if !was_playing {
-                    if let Some(s) = &self.sink {
-                        s.pause();
-                    }
+                    if let Some(s) = &self.sink { s.pause(); }
                 }
                 let _ = self.seek(current_position);
             }
@@ -206,32 +205,113 @@ impl AudioEngine {
         self.index = index.min(self.queue.len().saturating_sub(1));
     }
 
+    // ---- Playback options (v1.5.0) ----
+
+    pub fn speed(&self) -> f32 { self.speed }
+    pub fn replaygain_mode(&self) -> RgMode { self.replaygain_mode }
+    pub fn options(&self) -> PlaybackOptions {
+        PlaybackOptions { speed: self.speed, replaygain_mode: self.replaygain_mode }
+    }
+
+    pub fn set_speed(&mut self, speed: f32) -> Result<(), AudioError> {
+        let speed = speed.clamp(0.5, 2.0);
+        if (speed - self.speed).abs() < 0.001 { return Ok(()); }
+        self.speed = speed;
+        self.rebuild_if_loaded()
+    }
+
+    pub fn set_replaygain_mode(&mut self, mode: RgMode) -> Result<(), AudioError> {
+        if mode == self.replaygain_mode { return Ok(()); }
+        self.replaygain_mode = mode;
+        self.rebuild_if_loaded()
+    }
+
+    fn rebuild_if_loaded(&mut self) -> Result<(), AudioError> {
+        if let Some(path) = self.loaded_path.clone() {
+            let was_playing = self.is_playing();
+            let pos = self.position();
+            self.rebuild_at_position(&path, pos, was_playing)?;
+        }
+        Ok(())
+    }
+
+    fn rebuild_at_position(
+        &mut self,
+        path: &Path,
+        pos: Duration,
+        play_after: bool,
+    ) -> Result<(), AudioError> {
+        self.stop();
+        let source = self.build_source_for_path(path)?;
+        let sink = Sink::try_new(&self.handle)
+            .map_err(|e| AudioError::Device(e.to_string()))?;
+        sink.set_volume(self.volume);
+        sink.append(BoxedSource::new(source));
+        // Seek before play to avoid a brief blip at track start.
+        let _ = sink.try_seek(pos);
+        if play_after { sink.play(); } else { sink.pause(); }
+        self.sink = Some(sink);
+        self.loaded_path = Some(path.to_path_buf());
+        Ok(())
+    }
+
+    // ---- Playback ----
+
     pub fn play_path(&mut self, path: &Path) -> Result<(), AudioError> {
         self.stop();
+        let source = self.build_source_for_path(path)?;
+        self.play_source(source, path)
+    }
 
-        let direct_err = match self.try_play_direct(path) {
-            Ok(()) => {
-                self.loaded_path = Some(path.to_path_buf());
-                return Ok(());
-            }
-            Err(e) => e,
+    fn build_source_for_path(
+        &mut self,
+        path: &Path,
+    ) -> Result<Box<dyn Source<Item = f32> + Send>, AudioError> {
+        let base = self.decode_to_source(path)?;
+        let replaygain_gain = replaygain::compute_gain(path, self.replaygain_mode);
+        let opts = SourceOpts {
+            speed: self.speed,
+            replaygain_gain,
         };
+        Ok(build_source(base, &opts))
+    }
 
-        match self.try_play_via_ffmpeg(path) {
-            Ok(()) => {
-                self.loaded_path = Some(path.to_path_buf());
-                Ok(())
+    fn play_source(
+        &mut self,
+        source: Box<dyn Source<Item = f32> + Send>,
+        path: &Path,
+    ) -> Result<(), AudioError> {
+        let sink = Sink::try_new(&self.handle)
+            .map_err(|e| AudioError::Device(e.to_string()))?;
+        sink.set_volume(self.volume);
+        sink.append(BoxedSource::new(source));
+        sink.play();
+        self.sink = Some(sink);
+        self.loaded_path = Some(path.to_path_buf());
+        Ok(())
+    }
+
+    fn decode_to_source(
+        &mut self,
+        path: &Path,
+    ) -> Result<Box<dyn Source<Item = f32> + Send>, AudioError> {
+        match self.try_decode_direct(path) {
+            Ok(src) => Ok(src),
+            Err(direct_err) => {
+                match self.try_decode_via_ffmpeg(path) {
+                    Ok(src) => Ok(src),
+                    Err(fallback_err) => Err(AudioError::Decode(format!(
+                        "direct: {direct_err}; ffmpeg fallback: {fallback_err}"
+                    ))),
+                }
             }
-            Err(fallback_err) => Err(AudioError::Decode(format!(
-                "direct: {direct_err}; ffmpeg fallback: {fallback_err}"
-            ))),
         }
     }
 
-    fn try_play_direct(&mut self, path: &Path) -> Result<(), AudioError> {
-        let sink = Sink::try_new(&self.handle)
-            .map_err(|e| AudioError::Device(e.to_string()))?;
-
+    fn try_decode_direct(
+        &self,
+        path: &Path,
+    ) -> Result<Box<dyn Source<Item = f32> + Send>, AudioError> {
         let file = File::open(path).map_err(|e| {
             AudioError::Decode(format!("{} ({})", path.display(), e))
         })?;
@@ -241,8 +321,8 @@ impl AudioEngine {
             Decoder::new(reader)
         }));
 
-        let source = match decoder_result {
-            Ok(Ok(s)) => s,
+        let decoder = match decoder_result {
+            Ok(Ok(d)) => d,
             Ok(Err(e)) => {
                 return Err(AudioError::Decode(format!("{} ({})", path.display(), e)));
             }
@@ -254,14 +334,14 @@ impl AudioEngine {
             }
         };
 
-        sink.set_volume(self.volume);
-        sink.append(source);
-        sink.play();
-        self.sink = Some(sink);
-        Ok(())
+        let source: Decoder<BufReader<File>> = decoder.convert_samples();
+        Ok(Box::new(source))
     }
 
-    fn try_play_via_ffmpeg(&mut self, path: &Path) -> Result<(), AudioError> {
+    fn try_decode_via_ffmpeg(
+        &mut self,
+        path: &Path,
+    ) -> Result<Box<dyn Source<Item = f32> + Send>, AudioError> {
         let ffmpeg = find_ffmpeg().ok_or_else(|| {
             AudioError::Decode("ffmpeg not available for fallback transcode".to_string())
         })?;
@@ -316,14 +396,20 @@ impl AudioEngine {
                 .map_err(|e| AudioError::Decode(format!("cache rename: {}", e)))?;
         }
 
-        self.try_play_direct(&temp_path)?;
-        self.transcoded_path = Some(temp_path);
-        Ok(())
+        self.transcoded_path = Some(temp_path.clone());
+        let source = self.try_decode_direct(&temp_path)?;
+        Ok(source)
     }
 
     pub fn toggle_pause(&self) {
         if let Some(s) = &self.sink {
             if s.is_paused() { s.play(); } else { s.pause(); }
+        }
+    }
+
+    pub fn pause(&self) {
+        if let Some(s) = &self.sink {
+            if !s.is_paused() { s.pause(); }
         }
     }
 
@@ -333,9 +419,21 @@ impl AudioEngine {
         self.transcoded_path = None;
     }
 
-    pub fn seek(&self, pos: Duration) -> Result<(), AudioError> {
-        self.sink.as_ref().ok_or(AudioError::NoTrack)?
-            .try_seek(pos).map_err(|_| AudioError::SeekUnsupported)
+    pub fn seek(&mut self, pos: Duration) -> Result<(), AudioError> {
+        if self.sink.is_none() { return Err(AudioError::NoTrack); }
+
+        // At speed 1.0, use the source's native try_seek (fast, precise).
+        // At other speeds, rodio's Speed source doesn't forward try_seek,
+        // so rebuild the source at the new position.
+        if (self.speed - 1.0).abs() < 0.001 {
+            self.sink.as_ref().unwrap()
+                .try_seek(pos)
+                .map_err(|_| AudioError::SeekUnsupported)
+        } else {
+            let path = self.loaded_path.clone().ok_or(AudioError::NoTrack)?;
+            let was_playing = self.is_playing();
+            self.rebuild_at_position(&path, pos, was_playing)
+        }
     }
 
     pub fn set_volume(&mut self, v: f32) {
@@ -408,9 +506,7 @@ fn find_ffmpeg() -> Option<PathBuf> {
     if let Ok(path_var) = std::env::var("PATH") {
         for dir in std::env::split_paths(&path_var) {
             let candidate = dir.join(exe);
-            if candidate.exists() {
-                return Some(candidate);
-            }
+            if candidate.exists() { return Some(candidate); }
         }
     }
     let candidates: &[&str] = if cfg!(windows) {
@@ -425,9 +521,7 @@ fn find_ffmpeg() -> Option<PathBuf> {
     };
     for c in candidates {
         let p = PathBuf::from(c);
-        if p.exists() {
-            return Some(p);
-        }
+        if p.exists() { return Some(p); }
     }
     None
 }
@@ -458,9 +552,7 @@ fn fnv1a_hex(s: &str) -> String {
 
 pub fn clear_transcode_cache() -> Result<usize, String> {
     let dir = transcode_cache_dir().map_err(|e| e.to_string())?;
-    if !dir.exists() {
-        return Ok(0);
-    }
+    if !dir.exists() { return Ok(0); }
     let mut count = 0usize;
     for entry in std::fs::read_dir(&dir).map_err(|e| e.to_string())? {
         if let Ok(entry) = entry {

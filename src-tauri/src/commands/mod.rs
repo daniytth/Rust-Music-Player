@@ -8,6 +8,8 @@ use std::time::Duration;
 use tauri::{AppHandle, Manager, State};
 use uuid::Uuid;
 use crate::audio::RepeatMode;
+use crate::audio::RgMode;
+use crate::audio::sleep_timer::{SleepTimerInfo, SleepTimerState};
 
 pub mod discord;
 pub mod downloads;
@@ -457,8 +459,10 @@ pub fn play_previous(state: State<'_, AppState>) -> Result<Option<TrackRow>, Str
 #[tauri::command] pub fn stop(state: State<'_, AppState>) -> Result<(), String> {
     state.audio.lock().stop(); Ok(())
 }
-#[tauri::command] pub fn seek(position_ms: u64, state: State<'_, AppState>) -> Result<(), String> {
-    state.audio.lock().seek(Duration::from_millis(position_ms)).map_err(|e| e.to_string())
+#[tauri::command]
+pub fn seek(position_ms: u64, state: State<'_, AppState>) -> Result<(), String> {
+    let mut engine = state.audio.lock();
+    engine.seek(Duration::from_millis(position_ms)).map_err(|e| e.to_string())
 }
 #[tauri::command] pub fn set_volume(volume: f32, state: State<'_, AppState>) -> Result<(), String> {
     state.audio.lock().set_volume(volume); Ok(())
@@ -560,4 +564,81 @@ pub fn set_audio_device(
     .map_err(|e| e.to_string())?;
 
     Ok(actual)
+}
+
+// ---- v1.5.0: Playback options ----
+
+#[tauri::command]
+pub fn get_playback_options(state: State<'_, AppState>) -> Result<crate::audio::PlaybackOptions, String> {
+    let engine = state.audio.lock();
+    Ok(engine.options())
+}
+
+#[tauri::command]
+pub fn set_playback_speed(speed: f32, state: State<'_, AppState>) -> Result<f32, String> {
+    let applied = {
+        let mut engine = state.audio.lock();
+        engine.set_speed(speed).map_err(|e| e.to_string())?;
+        engine.speed()
+    };
+    let conn = state.db.lock();
+    conn.execute(
+        "INSERT INTO settings(key, value) VALUES ('playback_speed', ?1)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        [applied.to_string()],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(applied)
+}
+
+#[tauri::command]
+pub fn set_replaygain_mode(mode: String, state: State<'_, AppState>) -> Result<(), String> {
+    let rg_mode = RgMode::from_str(&mode);
+    {
+        let mut engine = state.audio.lock();
+        engine.set_replaygain_mode(rg_mode).map_err(|e| e.to_string())?;
+    }
+    let conn = state.db.lock();
+    conn.execute(
+        "INSERT INTO settings(key, value) VALUES ('replaygain_mode', ?1)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        [rg_mode.as_str()],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+// ---- v1.5.0: Sleep timer ----
+
+#[tauri::command]
+pub fn sleep_timer_get(state: State<'_, AppState>) -> Result<Option<SleepTimerInfo>, String> {
+    let st = state.sleep_timer.lock();
+    Ok(st.as_ref().map(|s| s.info()))
+}
+
+#[tauri::command]
+pub fn sleep_timer_set(
+    kind: String,
+    minutes: Option<u64>,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let new_state = match kind.as_str() {
+        "end-of-track" => SleepTimerState::end_of_track(),
+        "minutes" => {
+            let mins = minutes.ok_or("minutes required for 'minutes' kind")?;
+            if mins == 0 || mins > 24 * 60 {
+                return Err("minutes must be between 1 and 1440".to_string());
+            }
+            SleepTimerState::minutes(mins)
+        }
+        _ => return Err(format!("unknown sleep timer kind '{}'", kind)),
+    };
+    *state.sleep_timer.lock() = Some(new_state);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn sleep_timer_cancel(state: State<'_, AppState>) -> Result<(), String> {
+    *state.sleep_timer.lock() = None;
+    Ok(())
 }
