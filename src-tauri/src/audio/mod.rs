@@ -334,7 +334,9 @@ impl AudioEngine {
             }
         };
 
-        let source: Decoder<BufReader<File>> = decoder.convert_samples();
+        // rodio::Decoder yields i16 samples. convert_samples::<f32>() returns
+        // SamplesConverter<Decoder<...>, i16, f32>, which implements Source<Item = f32>.
+        let source = decoder.convert_samples::<f32>();
         Ok(Box::new(source))
     }
 

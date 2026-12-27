@@ -1,6 +1,6 @@
 use crate::lyrics::matcher::{score_candidate, MIN_CONFIDENCE};
 use crate::lyrics::ttml::parse_ttml;
-use crate::lyrics::types::{Lyrics, LyricsQuery, SyncType};
+use crate::lyrics::types::{Lyrics, LyricsQuery};
 use crate::online::youtube_scrape;
 use reqwest::Client;
 use serde::Deserialize;
