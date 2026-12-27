@@ -1,4 +1,4 @@
-use crate::lyrics::types::{Lyrics, LyricsQuery};
+use super::types::{LyricLine, LyricWord, SyncType};
 
 pub struct ParsedLyrics {
     pub sync_type: SyncType,
