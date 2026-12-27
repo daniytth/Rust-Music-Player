@@ -45,14 +45,37 @@ pub fn query_for_path(conn: &Connection, path: &str) -> LyricsQuery {
     }
 }
 
+fn looks_like_raw_markup(s: &str) -> bool {
+    s.contains("<span")
+        || s.contains("</span")
+        || s.contains("span begin=")
+        || s.contains("<p ")
+        || s.contains("</p>")
+        || s.contains("xmlns=")
+        || s.contains("</tt>")
+}
+
 pub fn load_cached(conn: &Connection, path: &str) -> Option<Lyrics> {
-    conn.query_row(
-        "SELECT content_json FROM lyrics_cache WHERE track_path = ?1",
-        [path],
-        |r| r.get::<_, String>(0),
-    )
-    .ok()
-    .and_then(|json| serde_json::from_str::<Lyrics>(&json).ok())
+    let json: String = conn
+        .query_row(
+            "SELECT content_json FROM lyrics_cache WHERE track_path = ?1",
+            [path],
+            |r| r.get(0),
+        )
+        .ok()?;
+    let lyrics: Lyrics = serde_json::from_str(&json).ok()?;
+
+    // Reject stale cache entries that contain raw TTML/LRC markup
+    // (e.g. from the old Unison parser bug). Caller will re-fetch.
+    let is_corrupt = lyrics.lines.iter().any(|l| {
+        looks_like_raw_markup(&l.text)
+            || l.words.iter().any(|w| looks_like_raw_markup(&w.text))
+    });
+    if is_corrupt {
+        return None;
+    }
+
+    Some(lyrics)
 }
 
 pub fn store_cached(conn: &Connection, path: &str, lyrics: &Lyrics) -> Result<(), String> {
@@ -102,25 +125,18 @@ pub fn load_provider_config(conn: &Connection) -> Vec<ProviderInfo> {
     ) {
         if let Ok(stored) = serde_json::from_str::<Vec<ProviderInfo>>(&json) {
             for p in &mut providers {
-                // Exact-match: user already has the merged id
                 if let Some(s) = stored.iter().find(|x| x.id == p.id) {
                     p.enabled = s.enabled;
                     p.priority = s.priority;
                     continue;
                 }
-                // Migration: old split-tier ids → merged id
-                let merged = match p.id.as_str() {
-                    "lrclib" => migrate_from_olds(p, &stored, &["lrclib-line", "lrclib-none"]),
-                    "netease" => migrate_from_olds(
-                        p,
-                        &stored,
-                        &["netease-word", "netease-line", "netease-none"],
-                    ),
-                    "qqmusic" => migrate_from_olds(p, &stored, &["qqmusic-word"]),
-                    "kugou" => migrate_from_olds(p, &stored, &["kugou-line"]),
-                    _ => false,
-                };
-                let _ = merged;
+                match p.id.as_str() {
+                    "lrclib" => { migrate_from_olds(p, &stored, &["lrclib-line", "lrclib-none"]); }
+                    "netease" => { migrate_from_olds(p, &stored, &["netease-word", "netease-line", "netease-none"]); }
+                    "qqmusic" => { migrate_from_olds(p, &stored, &["qqmusic-word"]); }
+                    "kugou" => { migrate_from_olds(p, &stored, &["kugou-line"]); }
+                    _ => {}
+                }
             }
         }
     }
@@ -128,8 +144,6 @@ pub fn load_provider_config(conn: &Connection) -> Vec<ProviderInfo> {
     providers
 }
 
-/// If any of `old_ids` are present in `stored`, transfer the merged entry's
-/// enabled/priority state. Returns true when a migration happened.
 fn migrate_from_olds(
     p: &mut ProviderInfo,
     stored: &[ProviderInfo],

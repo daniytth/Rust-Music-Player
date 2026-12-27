@@ -8,7 +8,12 @@ interface Props {
   compact?: boolean;
 }
 
-export default function LyricsView({ lyrics, positionMs, fontSize = 20, compact = false }: Props) {
+export default function LyricsView({
+  lyrics,
+  positionMs,
+  fontSize = 20,
+  compact = false,
+}: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const lineRefs = useRef<(HTMLDivElement | null)[]>([]);
 
@@ -34,7 +39,9 @@ export default function LyricsView({ lyrics, positionMs, fontSize = 20, compact 
         return (
           <div
             key={i}
-            ref={(el) => { lineRefs.current[i] = el; }}
+            ref={(el) => {
+              lineRefs.current[i] = el;
+            }}
             className={`lyric-line${isCurrent ? " active" : ""}${compact ? " compact" : ""}`}
           >
             {line.words.length > 0 ? (
@@ -62,15 +69,19 @@ export default function LyricsView({ lyrics, positionMs, fontSize = 20, compact 
       })}
       <style>{`
         .lyrics-view {
+          flex: 1;
+          min-height: 0;
           line-height: 1.5;
           overflow-y: auto;
           padding: var(--md-space-4);
           scrollbar-width: thin;
+          text-align: left;
         }
         .lyric-line {
           padding: var(--md-space-2) 0;
           color: var(--md-on-surface-variant);
           opacity: 0.7;
+          text-align: left;
           transition: opacity var(--md-dur-medium) var(--md-ease-standard),
                       color var(--md-dur-medium) var(--md-ease-standard),
                       transform var(--md-dur-medium) var(--md-ease-standard);

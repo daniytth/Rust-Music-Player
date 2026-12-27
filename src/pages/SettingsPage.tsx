@@ -803,8 +803,8 @@ export default function SettingsPage() {
               padding: "6px 10px",
               borderRadius: 8,
               border: "1px solid var(--md-outline)",
-              background: "transparent",
-              color: "inherit",
+              background: "var(--md-surface)",
+              color: "var(--md-on-surface)",
             }}
           >
             <option value="">None (public content only)</option>

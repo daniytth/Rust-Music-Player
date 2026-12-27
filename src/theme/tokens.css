@@ -1,4 +1,6 @@
 :root {
+  color-scheme: light dark;
+
   /* ---- Color: base palette ---- */
   --md-primary: #6750a4;
   --md-on-primary: #ffffff;
@@ -60,7 +62,13 @@
   --md-titlebar-height: 32px;
 }
 
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
 :root[data-theme="dark"] {
+  color-scheme: dark;
+
   --md-primary: #d0bcff;
   --md-on-primary: #381e72;
   --md-primary-container: #4f378b;
