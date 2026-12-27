@@ -75,16 +75,14 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: "Desktop Music Player ${{ github.ref_name }}"
           releaseBody: |
-            ## New Release - v1.4.4
+            ## New Release - v1.4.4.1
 
-            ### yt-dlp Improvements:
+            ### Settings Improvements:
+            - Fixed selection menus.
 
-            **Fixed Paths**
-            - Phi Browser
-            - Helium
-
-            ### Updater Improvements:
-            - Added markdown support for path notes.  
+            ### Lyrics Improvements:
+            - Fixed ttml parsing.
+            - Fixed Compact panel when lyrics is not found(moved to the center).
 
             ### Installation:
 
