@@ -11,8 +11,10 @@ import { SiDiscord } from "react-icons/si";
 import { api } from "../services/tauri";
 import { useLyrics } from "../stores/lyrics";
 import { useDiscord } from "../stores/discord";
+import { usePlayer } from "../stores/player";
+import { useSleepTimer } from "../stores/sleepTimer";
 import type { ProviderInfo } from "../types/lyrics";
-import type { AudioDevice } from "../types/audio";
+import type { AudioDevice, RgMode } from "../types/audio";
 import type { BrowserInfo, YtdlpOptions } from "../types/downloads";
 import UpdateChecker from "../components/UpdateChecker";
 
@@ -34,6 +36,11 @@ const FORMATS: { value: string; label: string }[] = [
   { value: "wav", label: "WAV — uncompressed" },
   { value: "best", label: "Original container — no re-encode" },
 ];
+
+function formatRemaining(secs: number): string {
+  if (secs >= 60) return `${Math.floor(secs / 60)}m ${secs % 60}s`;
+  return `${secs}s`;
+}
 
 export default function SettingsPage() {
   const [tab, setTab] = useState<SettingsTab>("playback");
@@ -79,6 +86,15 @@ export default function SettingsPage() {
   const [audioDevice, setAudioDevice] = useState<string | null>(null);
   const [deviceSwitching, setDeviceSwitching] = useState(false);
 
+  // v1.5.0
+  const { speed, replaygainMode, setSpeed, setReplaygainMode } = usePlayer();
+  const {
+    info: timerInfo,
+    set: setTimer,
+    cancel: cancelTimer,
+  } = useSleepTimer();
+  const [localSpeed, setLocalSpeed] = useState(speed);
+
   const {
     config: discordCfg,
     status: discordStatus,
@@ -123,6 +139,10 @@ export default function SettingsPage() {
       setLocalImageKey(discordCfg.largeImageKey);
     }
   }, [discordCfg]);
+
+  useEffect(() => {
+    setLocalSpeed(speed);
+  }, [speed]);
 
   async function onClearLyricsCache() {
     await clearCache();
@@ -213,6 +233,12 @@ export default function SettingsPage() {
     }
   }
 
+  async function commitSpeed() {
+    if (localSpeed !== speed) {
+      await setSpeed(localSpeed);
+    }
+  }
+
   function move(id: string, direction: -1 | 1) {
     const idx = providers.findIndex((p) => p.id === id);
     const target = idx + direction;
@@ -247,7 +273,6 @@ export default function SettingsPage() {
     fontSize: "0.9em",
   };
 
-  // Toggle switch — inline styled since we don't have a component library
   function Switch({
     checked,
     onChange,
@@ -353,8 +378,6 @@ export default function SettingsPage() {
     </section>
   );
 
-  // ---- Tab renderers ----
-
   function renderPlaybackTab() {
     return (
       <>
@@ -398,6 +421,112 @@ export default function SettingsPage() {
             >
               Switching…
             </span>
+          )}
+        </div>
+
+        <h2>Playback speed</h2>
+        <p style={{ color: "var(--md-on-surface-variant)" }}>
+          Pitch shifts at speeds other than 1× — this uses simple resampling.
+        </p>
+        <div
+          style={{
+            display: "flex",
+            gap: 12,
+            alignItems: "center",
+            margin: "8px 0 24px",
+          }}
+        >
+          <input
+            type="range"
+            min={0.5}
+            max={2.0}
+            step={0.05}
+            value={localSpeed}
+            onChange={(e) => setLocalSpeed(Number(e.target.value))}
+            onPointerUp={commitSpeed}
+            onKeyUp={commitSpeed}
+            style={{ flex: 1, maxWidth: 400 }}
+          />
+          <span style={{ minWidth: 64, textAlign: "right", fontSize: 14 }}>
+            {localSpeed.toFixed(2)}×
+          </span>
+          {localSpeed !== 1 && (
+            <button
+              onClick={async () => {
+                setLocalSpeed(1);
+                await setSpeed(1);
+              }}
+            >
+              Reset
+            </button>
+          )}
+        </div>
+
+        <h2>ReplayGain</h2>
+        <p style={{ color: "var(--md-on-surface-variant)" }}>
+          Normalizes volume across tracks by reading ReplayGain tags. Peak
+          values are respected to prevent clipping.
+        </p>
+        <div
+          style={{
+            display: "flex",
+            gap: 8,
+            alignItems: "center",
+            margin: "8px 0 24px",
+          }}
+        >
+          <select
+            value={replaygainMode}
+            onChange={(e) => setReplaygainMode(e.target.value as RgMode)}
+            style={{
+              padding: "8px 12px",
+              borderRadius: 8,
+              border: "1px solid var(--md-outline)",
+              background: "var(--md-surface)",
+              color: "var(--md-on-surface)",
+              minWidth: 200,
+            }}
+          >
+            <option value="off">Off</option>
+            <option value="track">Per-track gain</option>
+            <option value="album">Per-album gain</option>
+          </select>
+        </div>
+
+        <h2>Sleep timer</h2>
+        <p style={{ color: "var(--md-on-surface-variant)" }}>
+          {timerInfo
+            ? timerInfo.kind === "end-of-track"
+              ? "Active: stop when the current track ends."
+              : `Active: pauses in ${formatRemaining(timerInfo.remaining_secs)}.`
+            : "Not active. Also available from the timer button in the playback bar."}
+        </p>
+        <div
+          style={{
+            display: "flex",
+            gap: 8,
+            alignItems: "center",
+            flexWrap: "wrap",
+            margin: "8px 0 24px",
+          }}
+        >
+          <button
+            onClick={() => setTimer("end-of-track")}
+            disabled={timerInfo?.kind === "end-of-track"}
+          >
+            End of track
+          </button>
+          <button onClick={() => setTimer("minutes", 5)}>5 min</button>
+          <button onClick={() => setTimer("minutes", 15)}>15 min</button>
+          <button onClick={() => setTimer("minutes", 30)}>30 min</button>
+          <button onClick={() => setTimer("minutes", 60)}>60 min</button>
+          {timerInfo && (
+            <button
+              onClick={() => cancelTimer()}
+              style={{ color: "var(--md-error)" }}
+            >
+              Cancel
+            </button>
           )}
         </div>
 
@@ -803,8 +932,8 @@ export default function SettingsPage() {
               padding: "6px 10px",
               borderRadius: 8,
               border: "1px solid var(--md-outline)",
-              background: "var(--md-surface)",
-              color: "var(--md-on-surface)",
+              background: "transparent",
+              color: "inherit",
             }}
           >
             <option value="">None (public content only)</option>
@@ -935,7 +1064,7 @@ export default function SettingsPage() {
             style={inputStyle}
             value={lrcredUa}
             onChange={(e) => setLrcredUa(e.target.value)}
-            placeholder="DesktopMusicPlayer/1.3.1 (+https://github.com/you/repo; you@example.com)"
+            placeholder="DesktopMusicPlayer/1.5.0 (+https://github.com/you/repo; you@example.com)"
           />
           <button onClick={saveLrcredUa}>Save</button>
           {lrcredUaSaved && (

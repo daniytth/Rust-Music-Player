@@ -14,10 +14,17 @@ import {
   MdArrowUpward,
   MdArrowDownward,
   MdMusicNote,
+  MdTimer,
 } from "react-icons/md";
 import { usePlayer } from "../stores/player";
+import { useSleepTimer } from "../stores/sleepTimer";
 import { api } from "../services/tauri";
 import CompactPanel from "../features/lyrics/CompactPanel";
+
+function formatTimerRemaining(secs: number): string {
+  if (secs >= 60) return `${Math.floor(secs / 60)}m ${secs % 60}s`;
+  return `${secs}s`;
+}
 
 export default function PlaybackBar() {
   const {
@@ -27,6 +34,7 @@ export default function PlaybackBar() {
     volume,
     shuffle,
     repeat,
+    speed,
     togglePause,
     seek,
     setVolume,
@@ -36,11 +44,18 @@ export default function PlaybackBar() {
     cycleRepeat,
     reorderQueue,
     tick,
+    setSpeed,
     lastError,
     clearError,
   } = usePlayer();
+  const {
+    info: timerInfo,
+    set: setTimer,
+    cancel: cancelTimer,
+  } = useSleepTimer();
   const [queueOpen, setQueueOpen] = useState(false);
   const [lyricsOpen, setLyricsOpen] = useState(false);
+  const [timerOpen, setTimerOpen] = useState(false);
   const [artworkUrl, setArtworkUrl] = useState<string | null>(null);
 
   useEffect(() => {
@@ -83,7 +98,25 @@ export default function PlaybackBar() {
             )}
           </div>
           <div style={{ minWidth: 0 }}>
-            <div className="pb-title">{current?.title ?? "—"}</div>
+            <div className="pb-title">
+              {current?.title ?? "—"}
+              {speed !== 1 && (
+                <button
+                  onClick={() => setSpeed(1)}
+                  title="Playback speed — click to reset to 1×"
+                  style={{
+                    marginLeft: 8,
+                    padding: "1px 6px",
+                    fontSize: "0.7em",
+                    background: "var(--md-primary-container)",
+                    color: "var(--md-on-primary-container)",
+                    borderRadius: 4,
+                  }}
+                >
+                  {speed.toFixed(2)}×
+                </button>
+              )}
+            </div>
             <div className="pb-artist">{current?.artist ?? ""}</div>
           </div>
         </div>
@@ -146,6 +179,119 @@ export default function PlaybackBar() {
             value={volume}
             onChange={(e) => setVolume(Number(e.target.value))}
           />
+
+          {/* Sleep timer with popover */}
+          <div style={{ position: "relative" }}>
+            <button
+              onClick={() => setTimerOpen((o) => !o)}
+              aria-label="Sleep timer"
+              title={
+                timerInfo
+                  ? timerInfo.kind === "end-of-track"
+                    ? "Sleep timer: end of track"
+                    : `Sleep timer: ${formatTimerRemaining(timerInfo.remaining_secs)}`
+                  : "Sleep timer"
+              }
+              style={{ color: timerInfo ? "var(--md-primary)" : undefined }}
+            >
+              <MdTimer size={18} />
+            </button>
+
+            {timerOpen && (
+              <>
+                <div
+                  onClick={() => setTimerOpen(false)}
+                  style={{ position: "fixed", inset: 0, zIndex: 90 }}
+                />
+                <div
+                  style={{
+                    position: "absolute",
+                    bottom: "calc(100% + 8px)",
+                    right: 0,
+                    background: "var(--md-surface)",
+                    border: "1px solid var(--md-surface-variant)",
+                    borderRadius: "var(--md-radius-md)",
+                    boxShadow: "var(--md-elev-3)",
+                    padding: 6,
+                    minWidth: 220,
+                    zIndex: 100,
+                  }}
+                >
+                  {timerInfo && (
+                    <>
+                      <div
+                        style={{
+                          padding: "8px 12px",
+                          fontSize: 12,
+                          color: "var(--md-on-surface-variant)",
+                        }}
+                      >
+                        {timerInfo.kind === "end-of-track"
+                          ? "Active: stop at end of track"
+                          : `Active: ${formatTimerRemaining(timerInfo.remaining_secs)} remaining`}
+                      </div>
+                      <TimerItem
+                        onClick={() => {
+                          cancelTimer();
+                          setTimerOpen(false);
+                        }}
+                      >
+                        Cancel timer
+                      </TimerItem>
+                      <hr
+                        style={{
+                          border: "none",
+                          borderTop: "1px solid var(--md-surface-variant)",
+                          margin: "4px 0",
+                        }}
+                      />
+                    </>
+                  )}
+                  <TimerItem
+                    onClick={() => {
+                      setTimer("end-of-track");
+                      setTimerOpen(false);
+                    }}
+                  >
+                    End of track
+                  </TimerItem>
+                  <TimerItem
+                    onClick={() => {
+                      setTimer("minutes", 5);
+                      setTimerOpen(false);
+                    }}
+                  >
+                    5 minutes
+                  </TimerItem>
+                  <TimerItem
+                    onClick={() => {
+                      setTimer("minutes", 15);
+                      setTimerOpen(false);
+                    }}
+                  >
+                    15 minutes
+                  </TimerItem>
+                  <TimerItem
+                    onClick={() => {
+                      setTimer("minutes", 30);
+                      setTimerOpen(false);
+                    }}
+                  >
+                    30 minutes
+                  </TimerItem>
+                  <TimerItem
+                    onClick={() => {
+                      setTimer("minutes", 60);
+                      setTimerOpen(false);
+                    }}
+                  >
+                    60 minutes
+                  </TimerItem>
+                </div>
+              </>
+            )}
+          </div>
+
           <button
             onClick={() => setLyricsOpen((o) => !o)}
             aria-label="Lyrics"
@@ -313,6 +459,30 @@ export default function PlaybackBar() {
         .side-panel-body { flex: 1; overflow: hidden; }
       `}</style>
     </>
+  );
+}
+
+function TimerItem({
+  onClick,
+  children,
+}: {
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      style={{
+        display: "block",
+        width: "100%",
+        textAlign: "left",
+        padding: "8px 12px",
+        borderRadius: 6,
+        fontSize: 14,
+      }}
+    >
+      {children}
+    </button>
   );
 }
 

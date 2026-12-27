@@ -259,6 +259,7 @@ impl AudioEngine {
 
     pub fn play_path(&mut self, path: &Path) -> Result<(), AudioError> {
         self.stop();
+        self.loaded_path = None;
         let source = self.build_source_for_path(path)?;
         self.play_source(source, path)
     }
@@ -403,9 +404,16 @@ impl AudioEngine {
         Ok(source)
     }
 
-    pub fn toggle_pause(&self) {
-        if let Some(s) = &self.sink {
-            if s.is_paused() { s.play(); } else { s.pause(); }
+    pub fn toggle_pause(&mut self) {
+        match &self.sink {
+            Some(s) => {
+                if s.is_paused() { s.play(); } else { s.pause(); }
+            }
+            None => {
+                if let Some(path) = self.loaded_path.clone() {
+                    let _ = self.play_path(&path);
+                }
+            }
         }
     }
 
@@ -417,7 +425,8 @@ impl AudioEngine {
 
     pub fn stop(&mut self) {
         if let Some(s) = self.sink.take() { s.stop(); }
-        self.loaded_path = None;
+        // loaded_path is intentionally preserved — lets toggle_pause reload after
+        // a sleep-timer EOT. play_path() clears it explicitly on decode failure.
         self.transcoded_path = None;
     }
 

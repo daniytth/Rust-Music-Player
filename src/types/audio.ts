@@ -1,4 +1,5 @@
 export type RepeatMode = "off" | "all" | "one";
+export type RgMode = "off" | "track" | "album";
 
 export interface TrackRow {
   id: string;
@@ -45,3 +46,14 @@ export interface AudioDevice {
   displayName: string;
   isDefault: boolean;
 }
+
+export interface PlaybackOptions {
+  speed: number;
+  replaygainMode: RgMode;
+}
+
+export type SleepTimerInfo =
+  | { kind: "end-of-track" }
+  | { kind: "minutes"; remaining_secs: number };
+
+export type SleepTimerKind = "end-of-track" | "minutes";

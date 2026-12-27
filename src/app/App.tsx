@@ -5,6 +5,7 @@ import { applyTheme, watchSystemTheme } from "../theme/theme";
 import { useTrackEvents } from "../hooks/useTrackEvents";
 import { useDownloadEvents } from "../hooks/useDownloadEvents";
 import { useDiscordEvents } from "../hooks/useDiscordEvents";
+import { useSleepTimerEvents } from "../hooks/useSleepTimerEvents";
 import { usePlayer } from "../stores/player";
 import { useLyrics } from "../stores/lyrics";
 
@@ -12,6 +13,7 @@ export default function App() {
   useTrackEvents();
   useDownloadEvents();
   useDiscordEvents();
+  useSleepTimerEvents();
   const currentPath = usePlayer((s) => s.current?.path);
 
   useEffect(() => {
@@ -27,7 +29,6 @@ export default function App() {
     }
   }, [currentPath]);
 
-  // Global keyboard shortcuts: Space = play/pause, ←/→ = seek, Shift+←/→ = ±30s
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;

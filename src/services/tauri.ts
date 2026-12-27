@@ -8,6 +8,10 @@ import type {
   RepeatMode,
   ScanReport,
   AudioDevice,
+  RgMode,
+  PlaybackOptions,
+  SleepTimerInfo,
+  SleepTimerKind,
 } from "../types/audio";
 import type { Lyrics, ProviderInfo } from "../types/lyrics";
 import type { SearchResult, SearchKind } from "../types/online";
@@ -84,6 +88,16 @@ export const api = {
   getAudioDevice: () => invoke<string | null>("get_audio_device"),
   setAudioDevice: (device: string | null) =>
     invoke<string | null>("set_audio_device", { device }),
+  getPlaybackOptions: () => invoke<PlaybackOptions>("get_playback_options"),
+  setPlaybackSpeed: (speed: number) =>
+    invoke<number>("set_playback_speed", { speed }),
+  setReplaygainMode: (mode: RgMode) =>
+    invoke<void>("set_replaygain_mode", { mode }),
+
+  sleepTimerGet: () => invoke<SleepTimerInfo | null>("sleep_timer_get"),
+  sleepTimerSet: (kind: SleepTimerKind, minutes?: number) =>
+    invoke<void>("sleep_timer_set", { kind, minutes: minutes ?? null }),
+  sleepTimerCancel: () => invoke<void>("sleep_timer_cancel"),
 
   // ---- Lyrics ----
   lyricsFetch: (
