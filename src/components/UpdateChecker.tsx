@@ -2,6 +2,9 @@ import { useEffect, useState } from "react";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { getVersion } from "@tauri-apps/api/app";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import { api } from "../services/tauri";
 
 type Status =
   | { kind: "idle" }
@@ -107,30 +110,143 @@ export default function UpdateChecker() {
       {status.kind === "available" && (
         <div
           style={{
-            padding: 12,
-            borderRadius: 8,
+            padding: 16,
+            borderRadius: 12,
             background: "var(--md-surface-variant)",
             marginBottom: 12,
           }}
         >
-          <div style={{ marginBottom: 8 }}>
+          <div style={{ marginBottom: 12, fontSize: 15 }}>
             <strong>Update available: v{status.update.version}</strong>
           </div>
+
           {status.update.body && (
-            <div
-              style={{
-                fontSize: 13,
-                color: "var(--md-on-surface-variant)",
-                whiteSpace: "pre-wrap",
-                marginBottom: 12,
-              }}
-            >
-              {status.update.body}
+            <div className="update-markdown">
+              <ReactMarkdown
+                remarkPlugins={[remarkGfm]}
+                components={{
+                  a: ({ href, children }) => (
+                    <a
+                      href={href}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        if (href) api.openExternalUrl(href).catch(() => {});
+                      }}
+                    >
+                      {children}
+                    </a>
+                  ),
+                }}
+              >
+                {status.update.body}
+              </ReactMarkdown>
             </div>
           )}
-          <button onClick={() => installUpdate(status.update)}>
-            Download & install
+
+          <button
+            onClick={() => installUpdate(status.update)}
+            style={{ marginTop: 12 }}
+          >
+            Download &amp; install
           </button>
+
+          <style>{`
+            .update-markdown {
+              font-size: 13px;
+              line-height: 1.6;
+              color: var(--md-on-surface-variant);
+              padding: 12px 14px;
+              border-radius: 8px;
+              background: var(--md-surface);
+            }
+            .update-markdown > :first-child { margin-top: 0; }
+            .update-markdown > :last-child  { margin-bottom: 0; }
+            .update-markdown h1,
+            .update-markdown h2,
+            .update-markdown h3,
+            .update-markdown h4 {
+              color: var(--md-on-surface);
+              margin: 12px 0 6px 0;
+              font-weight: 600;
+              line-height: 1.3;
+            }
+            .update-markdown h1 { font-size: 16px; }
+            .update-markdown h2 { font-size: 15px; }
+            .update-markdown h3 { font-size: 14px; }
+            .update-markdown h4 { font-size: 13px; }
+            .update-markdown p { margin: 6px 0; }
+            .update-markdown ul,
+            .update-markdown ol {
+              margin: 6px 0;
+              padding-left: 20px;
+            }
+            .update-markdown li { margin: 2px 0; }
+            .update-markdown li > p { margin: 2px 0; }
+            .update-markdown code {
+              background: var(--md-surface-variant);
+              color: var(--md-on-surface);
+              padding: 1px 5px;
+              border-radius: 4px;
+              font-family: var(--md-font-mono);
+              font-size: 0.92em;
+            }
+            .update-markdown pre {
+              background: var(--md-surface-variant);
+              color: var(--md-on-surface);
+              padding: 10px 12px;
+              border-radius: 6px;
+              overflow-x: auto;
+              margin: 8px 0;
+              font-size: 12px;
+            }
+            .update-markdown pre code {
+              background: transparent;
+              padding: 0;
+              font-size: 1em;
+            }
+            .update-markdown a {
+              color: var(--md-primary);
+              text-decoration: underline;
+              cursor: pointer;
+            }
+            .update-markdown a:hover {
+              opacity: 0.85;
+            }
+            .update-markdown blockquote {
+              border-left: 3px solid var(--md-primary);
+              margin: 8px 0;
+              padding: 2px 12px;
+              color: var(--md-on-surface-variant);
+              font-style: italic;
+            }
+            .update-markdown table {
+              border-collapse: collapse;
+              margin: 8px 0;
+              font-size: 12px;
+            }
+            .update-markdown th,
+            .update-markdown td {
+              border: 1px solid var(--md-outline);
+              padding: 4px 8px;
+              text-align: left;
+            }
+            .update-markdown th {
+              background: var(--md-surface-variant);
+              font-weight: 600;
+            }
+            .update-markdown hr {
+              border: none;
+              border-top: 1px solid var(--md-surface-variant);
+              margin: 12px 0;
+            }
+            .update-markdown img {
+              max-width: 100%;
+              border-radius: 6px;
+            }
+            .update-markdown input[type="checkbox"] {
+              margin-right: 6px;
+            }
+          `}</style>
         </div>
       )}
 

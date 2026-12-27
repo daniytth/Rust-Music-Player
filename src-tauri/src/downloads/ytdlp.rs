@@ -112,23 +112,23 @@ fn detect_browsers_windows() -> Vec<BrowserInfo> {
     let pfx86 = std::env::var("ProgramFiles(x86)").ok().map(PathBuf::from);
 
     let mut browsers: Vec<(&str, &str, Vec<PathBuf>)> = vec![
-        ("chrome", "Google Chrome", vec![]),
-        ("firefox", "Firefox", vec![]),
-        ("firefox-dev", "Firefox Developer Edition", vec![]),
-        ("zen", "Zen Browser", vec![]),
-        ("edge", "Microsoft Edge", vec![]),
-        ("brave", "Brave", vec![]),
-        ("brave-beta", "Brave Beta", vec![]),
-        ("brave-nightly", "Brave Nightly", vec![]),
-        ("brave-origin", "Brave Origin", vec![]),
-        ("chromium", "Chromium", vec![]),
-        ("helium", "Helium", vec![]),
-        ("phi", "Phi", vec![]),
-        ("opera", "Opera", vec![]),
-        ("opera-gx", "Opera GX", vec![]),
-        ("opera-developer", "Opera Developer", vec![]),
-        ("vivaldi", "Vivaldi", vec![]),
-        ("whale", "Naver Whale", vec![]),
+        ("chrome",          "Google Chrome",             vec![]),
+        ("firefox",         "Firefox",                   vec![]),
+        ("firefox-dev",     "Firefox Developer Edition", vec![]),
+        ("zen",             "Zen Browser",               vec![]),
+        ("edge",            "Microsoft Edge",            vec![]),
+        ("brave",           "Brave",                     vec![]),
+        ("brave-beta",      "Brave Beta",                vec![]),
+        ("brave-nightly",   "Brave Nightly",             vec![]),
+        ("brave-origin",    "Brave Origin",              vec![]),
+        ("chromium",        "Chromium",                  vec![]),
+        ("helium",          "Helium",                    vec![]),
+        ("phi",             "Phi",                       vec![]),
+        ("opera",           "Opera",                     vec![]),
+        ("opera-gx",        "Opera GX",                  vec![]),
+        ("opera-developer", "Opera Developer",           vec![]),
+        ("vivaldi",         "Vivaldi",                   vec![]),
+        ("whale",           "Naver Whale",               vec![]),
     ];
 
     let fill = |b: &mut (&str, &str, Vec<PathBuf>), subpaths: &[&str]| {
@@ -159,13 +159,24 @@ fn detect_browsers_windows() -> Vec<BrowserInfo> {
     fill(&mut browsers[7], &["BraveSoftware\\Brave-Browser-Nightly\\Application\\brave.exe"]);
     fill(&mut browsers[8], &["BraveSoftware\\Brave-Browser-Origin\\Application\\brave.exe"]);
     fill(&mut browsers[9], &["Chromium\\Application\\chrome.exe"]);
+    // Helium — installs under `imput\Helium\Application\` (project is github.com/imputnet/helium).
+    // Reuses chrome.exe as its binary name since it's Chromium-based.
     fill(&mut browsers[10], &[
+        "imput\\Helium\\Application\\chrome.exe",
+        "Programs\\imput\\Helium\\Application\\chrome.exe",
+        "Helium\\Application\\chrome.exe",
         "Helium\\helium.exe",
-        "Programs\\Helium\\helium.exe",
     ]);
+    // Phi — installed to Program Files\Phi Browser\. We don't know the exe name
+    // for certain; check common Chromium-browser patterns.
     fill(&mut browsers[11], &[
-        "Phi\\phi.exe",
-        "Programs\\Phi\\phi.exe",
+        "Phi Browser\\Application\\chrome.exe",
+        "Phi Browser\\Application\\phi.exe",
+        "Phi Browser\\Phi.exe",
+        "Phi Browser\\phi.exe",
+        "Programs\\Phi Browser\\Application\\chrome.exe",
+        "Programs\\Phi Browser\\Phi.exe",
+        "Programs\\Phi Browser\\phi.exe",
     ]);
     fill(&mut browsers[12], &["Programs\\Opera\\opera.exe"]);
     fill(&mut browsers[13], &["Programs\\Opera GX\\opera.exe"]);

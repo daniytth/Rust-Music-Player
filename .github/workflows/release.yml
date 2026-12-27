@@ -75,20 +75,18 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: "Desktop Music Player ${{ github.ref_name }}"
           releaseBody: |
-            ## New Release - v1.4.3
+            ## New Release - v1.4.4
 
-            ### yt-dlp Improvements
+            ### yt-dlp Improvements:
 
-            **Browser cookie import now supports more browsers:**
-            Zen, Hellium, Phi, Firefox Developer Edition, Opera GX, Opera Developer, Brave Origin, Brave Nightly, and Brave Beta.
+            **Fixed Paths**
+            - Phi Browser
+            - Helium
 
-            **New features in the yt-dlp section:**
-            - File format selection
-            - Embedded metadata toggle
-            - Embed thumbnail toggle
-            - New **Advanced** section
+            ### Updater Improvements:
+            - Added markdown support for path notes.  
 
-            ### Installation
+            ### Installation:
 
             - **Windows:** Run the `.exe` or `.msi` installer.
             - **macOS:** Open the `.dmg` and drag the app into Applications. If Gatekeeper blocks it, right-click the app → Open.
