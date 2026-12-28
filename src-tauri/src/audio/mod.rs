@@ -453,6 +453,7 @@ impl AudioEngine {
     pub fn stop(&mut self) {
         if let Some(s) = self.sink.take() { s.stop(); }
         self.transcoded_path = None;
+        self.visualizer.clear();
     }
 
     pub fn seek(&mut self, pos: Duration) -> Result<(), AudioError> {

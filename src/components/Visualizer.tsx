@@ -1,5 +1,9 @@
 import { useEffect, useRef } from "react";
 import { api } from "../services/tauri";
+import {
+  acquireVisualizerTap,
+  releaseVisualizerTap,
+} from "../services/visualizerTap";
 import type { VisualizerStyle } from "../types/audio";
 
 interface Props {
@@ -9,11 +13,11 @@ interface Props {
 export default function Visualizer({ style }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
-  // Enable the audio tap while mounted, disable on unmount
+  // Ref-counted tap enable — safe with drawer + page both open.
   useEffect(() => {
-    api.visualizerSetEnabled(true).catch(() => {});
+    acquireVisualizerTap();
     return () => {
-      api.visualizerSetEnabled(false).catch(() => {});
+      releaseVisualizerTap();
     };
   }, []);
 
@@ -72,7 +76,6 @@ export default function Visualizer({ style }: Props) {
         for (let i = 0; i < n; i++) {
           const v = Math.max(0, Math.min(1, data[i]));
           const barH = v * mid;
-          // Gradient from primary at edges to surface-variant at center gives depth
           const grad = ctx.createLinearGradient(0, mid - barH, 0, mid + barH);
           grad.addColorStop(0, primary);
           grad.addColorStop(0.5, surfaceVar);
@@ -83,11 +86,6 @@ export default function Visualizer({ style }: Props) {
       } else {
         // waveform
         const n = data.length;
-        ctx.strokeStyle = primary;
-        ctx.lineWidth = 2;
-        ctx.lineJoin = "round";
-        ctx.beginPath();
-        // Center line baseline
         ctx.strokeStyle = surfaceVar;
         ctx.lineWidth = 1;
         ctx.beginPath();
@@ -97,6 +95,7 @@ export default function Visualizer({ style }: Props) {
 
         ctx.strokeStyle = primary;
         ctx.lineWidth = 2;
+        ctx.lineJoin = "round";
         ctx.beginPath();
         for (let i = 0; i < n; i++) {
           const x = (i / (n - 1)) * w;
@@ -123,7 +122,7 @@ export default function Visualizer({ style }: Props) {
       }
     };
 
-    const interval = setInterval(poll, 33); // ~30 fps
+    const interval = setInterval(poll, 33);
     return () => {
       stopped = true;
       clearInterval(interval);
