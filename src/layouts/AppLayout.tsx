@@ -6,6 +6,7 @@ import {
   MdQueueMusic,
   MdSearch,
   MdMic,
+  MdGraphicEq,
   MdDownload,
   MdSettings,
 } from "react-icons/md";
@@ -17,6 +18,7 @@ import PlaylistsPage from "../pages/PlaylistsPage";
 import PlaylistDetailPage from "../pages/PlaylistDetailPage";
 import SearchPage from "../pages/SearchPage";
 import LyricsPage from "../pages/LyricsPage";
+import VisualizerPage from "../pages/VisualizerPage";
 import DownloadsPage from "../pages/DownloadsPage";
 import SettingsPage from "../pages/SettingsPage";
 
@@ -26,6 +28,7 @@ const NAV: { to: string; label: string; Icon: IconType }[] = [
   { to: "/playlists", label: "Playlists", Icon: MdQueueMusic },
   { to: "/search", label: "Search", Icon: MdSearch },
   { to: "/lyrics", label: "Lyrics", Icon: MdMic },
+  { to: "/visualizer", label: "Visualizer", Icon: MdGraphicEq },
   { to: "/downloads", label: "Downloads", Icon: MdDownload },
   { to: "/settings", label: "Settings", Icon: MdSettings },
 ];
@@ -52,6 +55,7 @@ export default function AppLayout() {
           <Route path="/playlists/:id" element={<PlaylistDetailPage />} />
           <Route path="/search" element={<SearchPage />} />
           <Route path="/lyrics" element={<LyricsPage />} />
+          <Route path="/visualizer" element={<VisualizerPage />} />
           <Route path="/downloads" element={<DownloadsPage />} />
           <Route path="/settings" element={<SettingsPage />} />
         </Routes>

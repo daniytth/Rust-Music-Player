@@ -23,6 +23,28 @@ export class ErrorBoundary extends Component<Props, State> {
 
   render() {
     if (this.state.error) {
+      const err = this.state.error;
+      const name = err.name ?? "(no name)";
+      const message = err.message ?? "(no message)";
+      const stack = err.stack ?? "(no stack)";
+      const componentStack =
+        this.state.errorInfo?.componentStack ?? "(no component stack)";
+      const route = window.location.pathname || "/";
+      const userAgent = navigator.userAgent;
+
+      const copyText = [
+        `Route: ${route}`,
+        `User-Agent: ${userAgent}`,
+        `Error name: ${name}`,
+        `Error message: ${message}`,
+        "",
+        "--- Stack ---",
+        stack,
+        "",
+        "--- Component stack ---",
+        componentStack,
+      ].join("\n");
+
       return (
         <div
           style={{
@@ -51,6 +73,18 @@ export class ErrorBoundary extends Component<Props, State> {
             The app hit an unexpected error. Copy the details below to help
             diagnose.
           </p>
+          <div style={{ fontSize: 13, opacity: 0.9 }}>
+            Route:{" "}
+            <code
+              style={{
+                background: "#49454F",
+                padding: "2px 6px",
+                borderRadius: 4,
+              }}
+            >
+              {route}
+            </code>
+          </div>
           <pre
             style={{
               background: "#49454F",
@@ -66,19 +100,13 @@ export class ErrorBoundary extends Component<Props, State> {
               userSelect: "text",
             }}
           >
-            {this.state.error.toString()}
-            {"\n\n"}
-            {this.state.errorInfo?.componentStack}
+            {copyText}
           </pre>
           <div style={{ display: "flex", gap: 8 }}>
             <button
               onClick={() => {
                 try {
-                  navigator.clipboard.writeText(
-                    this.state.error!.toString() +
-                      "\n\n" +
-                      (this.state.errorInfo?.componentStack ?? ""),
-                  );
+                  navigator.clipboard.writeText(copyText);
                 } catch {
                   /* clipboard may not be available */
                 }

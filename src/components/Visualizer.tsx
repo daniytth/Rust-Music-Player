@@ -13,7 +13,6 @@ interface Props {
 export default function Visualizer({ style }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
-  // Ref-counted tap enable — safe with drawer + page both open.
   useEffect(() => {
     acquireVisualizerTap();
     return () => {
@@ -84,7 +83,6 @@ export default function Visualizer({ style }: Props) {
           ctx.fillRect(i * (barW + gap), mid - barH, barW, barH * 2);
         }
       } else {
-        // waveform
         const n = data.length;
         ctx.strokeStyle = surfaceVar;
         ctx.lineWidth = 1;
