@@ -12,6 +12,9 @@ import type {
   PlaybackOptions,
   SleepTimerInfo,
   SleepTimerKind,
+  EqPreset,
+  EqState,
+  VisualizerStyle,
 } from "../types/audio";
 import type { Lyrics, ProviderInfo } from "../types/lyrics";
 import type { SearchResult, SearchKind } from "../types/online";
@@ -88,16 +91,33 @@ export const api = {
   getAudioDevice: () => invoke<string | null>("get_audio_device"),
   setAudioDevice: (device: string | null) =>
     invoke<string | null>("set_audio_device", { device }),
+
+  // ---- Playback options ----
   getPlaybackOptions: () => invoke<PlaybackOptions>("get_playback_options"),
   setPlaybackSpeed: (speed: number) =>
     invoke<number>("set_playback_speed", { speed }),
   setReplaygainMode: (mode: RgMode) =>
     invoke<void>("set_replaygain_mode", { mode }),
 
+  // ---- Sleep timer ----
   sleepTimerGet: () => invoke<SleepTimerInfo | null>("sleep_timer_get"),
   sleepTimerSet: (kind: SleepTimerKind, minutes?: number) =>
     invoke<void>("sleep_timer_set", { kind, minutes: minutes ?? null }),
   sleepTimerCancel: () => invoke<void>("sleep_timer_cancel"),
+
+  // ---- Equalizer ----
+  eqPresets: () => invoke<EqPreset[]>("eq_presets"),
+  getEq: () => invoke<EqState>("get_eq"),
+  setEq: (eq: EqState) => invoke<void>("set_eq", { eq }),
+
+  // ---- Visualizer ----
+  visualizerSpectrum: () => invoke<number[]>("visualizer_spectrum"),
+  visualizerWaveform: () => invoke<number[]>("visualizer_waveform"),
+  visualizerSetEnabled: (enabled: boolean) =>
+    invoke<void>("visualizer_set_enabled", { enabled }),
+  visualizerGetStyle: () => invoke<string>("visualizer_get_style"),
+  visualizerSetStyle: (style: VisualizerStyle) =>
+    invoke<void>("visualizer_set_style", { style }),
 
   // ---- Lyrics ----
   lyricsFetch: (

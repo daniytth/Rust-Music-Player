@@ -75,14 +75,13 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: "Desktop Music Player ${{ github.ref_name }}"
           releaseBody: |
-            ## New Release - v1.5.0
+            ## New Release - v1.6.0
 
             ## New Features:
             - **Audio:**
-              - Playback Speed
-              - ReplayGain
-              - Sleep timer
-              - Pipeline
+              - Visuallizer
+              - Equalizer
+
 
             ### Installation:
 

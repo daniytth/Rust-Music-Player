@@ -17,6 +17,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::audio::sleep_timer::{SleepTimerKind, SleepTimerState};
 use crate::audio::RgMode;
+use crate::audio::VisualizerTap;
 
 pub struct AppState {
     pub audio: Arc<Mutex<audio::AudioEngine>>,
@@ -62,7 +63,6 @@ pub fn run() {
 
             let mut audio = audio::AudioEngine::with_device(saved_device.as_deref())?;
 
-            // Load persisted playback options (v1.5.0).
             if let Ok(speed_str) = db.query_row(
                 "SELECT value FROM settings WHERE key = 'playback_speed'",
                 [],
@@ -80,6 +80,45 @@ pub fn run() {
                 let _ = audio.set_replaygain_mode(RgMode::from_str(&mode_str));
             }
 
+            // v1.6.0: restore EQ state on startup
+            {
+                let enabled = db
+                    .query_row(
+                        "SELECT value FROM settings WHERE key = 'eq_enabled'",
+                        [],
+                        |r| r.get::<_, String>(0),
+                    )
+                    .map(|v| v == "true")
+                    .unwrap_or(false);
+                if enabled {
+                    let preset = db
+                        .query_row(
+                            "SELECT value FROM settings WHERE key = 'eq_preset'",
+                            [],
+                            |r| r.get::<_, String>(0),
+                        )
+                        .unwrap_or_else(|_| "flat".to_string());
+                    let gains: [f32; audio::eq_num_bands()] = if preset == "custom" {
+                        db.query_row(
+                            "SELECT value FROM settings WHERE key = 'eq_custom_gains'",
+                            [],
+                            |r| r.get::<_, String>(0),
+                        )
+                        .ok()
+                        .and_then(|s| serde_json::from_str(&s).ok())
+                        .unwrap_or([0.0; audio::eq_num_bands()])
+                    } else {
+                        audio::eq_preset_gains(&preset).unwrap_or([0.0; audio::eq_num_bands()])
+                    };
+                    let _ = audio.set_eq(Some(gains));
+                }
+            }
+
+            // Shared visualizer tap — the AudioEngine holds a clone, and
+            // Tauri's state store gets another clone so commands can read
+            // from it without acquiring the audio mutex.
+            let visualizer_tap: VisualizerTap = audio.visualizer();
+
             let audio_arc = Arc::new(Mutex::new(audio));
             let db_arc = Arc::new(Mutex::new(db));
             let downloads = Arc::new(downloads::DownloadManager::new(
@@ -96,6 +135,8 @@ pub fn run() {
                 discord: discord.clone(),
                 sleep_timer: sleep_timer.clone(),
             });
+            app.manage(visualizer_tap);
+
             discord.spawn(app.handle().clone(), audio_arc.clone(), db_arc.clone());
             spawn_advance_thread(app.handle().clone(), audio_arc.clone(), db_arc, sleep_timer.clone());
             spawn_sleep_timer_ticker(app.handle().clone(), audio_arc, sleep_timer);
@@ -146,6 +187,14 @@ pub fn run() {
             commands::sleep_timer_get,
             commands::sleep_timer_set,
             commands::sleep_timer_cancel,
+            commands::eq_presets,
+            commands::get_eq,
+            commands::set_eq,
+            commands::visualizer_spectrum,
+            commands::visualizer_waveform,
+            commands::visualizer_set_enabled,
+            commands::visualizer_get_style,
+            commands::visualizer_set_style,
             commands::lyrics::lyrics_fetch,
             commands::lyrics::lyrics_cache_clear,
             commands::lyrics::lyrics_providers_list,
@@ -194,8 +243,6 @@ fn spawn_advance_thread(
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_millis(250));
 
-        // v1.5.0: End-of-track sleep timer — if the current track finished
-        // and the timer is set, stop instead of advancing to next.
         let finished = audio.lock().is_finished();
         if finished {
             let is_eot = {
@@ -256,8 +303,6 @@ fn spawn_sleep_timer_ticker(
         };
         let Some(state) = info else { continue };
 
-        // EndOfTrack timers are handled by the advance thread — only tick
-        // and fire for the minutes-based ones here.
         if !matches!(state.kind, SleepTimerKind::Minutes(_)) {
             continue;
         }

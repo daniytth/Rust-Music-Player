@@ -10,6 +10,8 @@ use uuid::Uuid;
 use crate::audio::RepeatMode;
 use crate::audio::RgMode;
 use crate::audio::sleep_timer::{SleepTimerInfo, SleepTimerState};
+use crate::audio::eq::{self as eq_mod, EqPreset, EqState};
+use crate::audio::VisualizerTap;
 
 pub mod discord;
 pub mod downloads;
@@ -640,5 +642,115 @@ pub fn sleep_timer_set(
 #[tauri::command]
 pub fn sleep_timer_cancel(state: State<'_, AppState>) -> Result<(), String> {
     *state.sleep_timer.lock() = None;
+    Ok(())
+}
+
+// ---- v1.6.0: Equalizer ----
+
+#[tauri::command]
+pub fn eq_presets() -> Vec<EqPreset> {
+    eq_mod::presets()
+}
+
+#[tauri::command]
+pub fn get_eq(state: State<'_, AppState>) -> Result<EqState, String> {
+    let conn = state.db.lock();
+    let get = |key: &str| -> Option<String> {
+        conn.query_row(
+            "SELECT value FROM settings WHERE key = ?1",
+            [key],
+            |r| r.get(0),
+        )
+        .ok()
+    };
+    let enabled = get("eq_enabled").map(|v| v == "true").unwrap_or(false);
+    let preset = get("eq_preset").unwrap_or_else(|| "flat".to_string());
+    let custom_gains: [f32; eq_mod::NUM_BANDS] = get("eq_custom_gains")
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or([0.0; eq_mod::NUM_BANDS]);
+
+    let gains = if preset == "custom" {
+        custom_gains
+    } else {
+        eq_mod::preset_gains(&preset).unwrap_or([0.0; eq_mod::NUM_BANDS])
+    };
+
+    Ok(EqState { enabled, preset, gains })
+}
+
+#[tauri::command]
+pub fn set_eq(eq: EqState, state: State<'_, AppState>) -> Result<(), String> {
+    {
+        let conn = state.db.lock();
+        let set = |key: &str, value: &str| -> Result<(), String> {
+            conn.execute(
+                "INSERT INTO settings(key, value) VALUES (?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                rusqlite::params![key, value],
+            )
+            .map_err(|e| e.to_string())?;
+            Ok(())
+        };
+        set("eq_enabled", &eq.enabled.to_string())?;
+        set("eq_preset", &eq.preset)?;
+        if eq.preset == "custom" {
+            let json = serde_json::to_string(&eq.gains).map_err(|e| e.to_string())?;
+            set("eq_custom_gains", &json)?;
+        }
+    }
+
+    let effective = if eq.enabled { Some(eq.gains) } else { None };
+    let mut engine = state.audio.lock();
+    engine.set_eq(effective).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+// ---- v1.6.0: Visualizer ----
+
+#[tauri::command]
+pub async fn visualizer_spectrum(
+    visualizer: State<'_, VisualizerTap>,
+) -> Result<Vec<f32>, String> {
+    Ok(visualizer.spectrum())
+}
+
+#[tauri::command]
+pub async fn visualizer_waveform(
+    visualizer: State<'_, VisualizerTap>,
+) -> Result<Vec<f32>, String> {
+    Ok(visualizer.waveform())
+}
+
+#[tauri::command]
+pub fn visualizer_set_enabled(
+    enabled: bool,
+    visualizer: State<'_, VisualizerTap>,
+) -> Result<(), String> {
+    visualizer.set_enabled(enabled);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn visualizer_get_style(state: State<'_, AppState>) -> Result<String, String> {
+    let conn = state.db.lock();
+    Ok(conn
+        .query_row(
+            "SELECT value FROM settings WHERE key = 'visualizer_style'",
+            [],
+            |r| r.get::<_, String>(0),
+        )
+        .ok()
+        .unwrap_or_else(|| "bars".to_string()))
+}
+
+#[tauri::command]
+pub fn visualizer_set_style(style: String, state: State<'_, AppState>) -> Result<(), String> {
+    let conn = state.db.lock();
+    conn.execute(
+        "INSERT INTO settings(key, value) VALUES ('visualizer_style', ?1)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        [&style],
+    )
+    .map_err(|e| e.to_string())?;
     Ok(())
 }

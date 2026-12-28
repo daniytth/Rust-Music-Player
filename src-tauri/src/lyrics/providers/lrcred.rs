@@ -1,6 +1,6 @@
 use crate::lyrics::lrc::{parse_lrc, parse_plain};
 use crate::lyrics::matcher::{score_candidate, MIN_CONFIDENCE};
-use crate::lyrics::types::{Lyrics, LyricsQuery, SyncType};
+use crate::lyrics::types::{Lyrics, LyricsQuery};
 use parking_lot::RwLock;
 use reqwest::Client;
 use serde::Deserialize;

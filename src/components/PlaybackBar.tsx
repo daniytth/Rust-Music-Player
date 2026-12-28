@@ -15,11 +15,16 @@ import {
   MdArrowDownward,
   MdMusicNote,
   MdTimer,
+  MdGraphicEq,
 } from "react-icons/md";
 import { usePlayer } from "../stores/player";
 import { useSleepTimer } from "../stores/sleepTimer";
 import { api } from "../services/tauri";
 import CompactPanel from "../features/lyrics/CompactPanel";
+import Visualizer from "./Visualizer";
+import type { VisualizerStyle } from "../types/audio";
+
+type DrawerMode = "none" | "queue" | "lyrics" | "visualizer";
 
 function formatTimerRemaining(secs: number): string {
   if (secs >= 60) return `${Math.floor(secs / 60)}m ${secs % 60}s`;
@@ -53,8 +58,7 @@ export default function PlaybackBar() {
     set: setTimer,
     cancel: cancelTimer,
   } = useSleepTimer();
-  const [queueOpen, setQueueOpen] = useState(false);
-  const [lyricsOpen, setLyricsOpen] = useState(false);
+  const [drawer, setDrawer] = useState<DrawerMode>("none");
   const [timerOpen, setTimerOpen] = useState(false);
   const [artworkUrl, setArtworkUrl] = useState<string | null>(null);
 
@@ -80,6 +84,10 @@ export default function PlaybackBar() {
       cancelled = true;
     };
   }, [current?.id]);
+
+  function toggleDrawer(mode: Exclude<DrawerMode, "none">) {
+    setDrawer((curr) => (curr === mode ? "none" : mode));
+  }
 
   return (
     <>
@@ -180,7 +188,7 @@ export default function PlaybackBar() {
             onChange={(e) => setVolume(Number(e.target.value))}
           />
 
-          {/* Sleep timer with popover */}
+          {/* Sleep timer popover */}
           <div style={{ position: "relative" }}>
             <button
               onClick={() => setTimerOpen((o) => !o)}
@@ -293,16 +301,32 @@ export default function PlaybackBar() {
           </div>
 
           <button
-            onClick={() => setLyricsOpen((o) => !o)}
+            onClick={() => toggleDrawer("visualizer")}
+            aria-label="Visualizer"
+            title="Visualizer"
+            style={{
+              color: drawer === "visualizer" ? "var(--md-primary)" : undefined,
+            }}
+          >
+            <MdGraphicEq size={18} />
+          </button>
+          <button
+            onClick={() => toggleDrawer("lyrics")}
             aria-label="Lyrics"
             title="Lyrics"
+            style={{
+              color: drawer === "lyrics" ? "var(--md-primary)" : undefined,
+            }}
           >
             <MdFormatQuote size={18} />
           </button>
           <button
-            onClick={() => setQueueOpen((o) => !o)}
+            onClick={() => toggleDrawer("queue")}
             aria-label="Queue"
             title="Queue"
+            style={{
+              color: drawer === "queue" ? "var(--md-primary)" : undefined,
+            }}
           >
             <MdQueueMusic size={18} />
           </button>
@@ -364,21 +388,21 @@ export default function PlaybackBar() {
         `}</style>
       </footer>
 
-      {queueOpen && (
+      {drawer === "queue" && (
         <QueueDrawer
-          onClose={() => setQueueOpen(false)}
+          onClose={() => setDrawer("none")}
           onReorder={reorderQueue}
         />
       )}
 
-      {lyricsOpen && (
+      {drawer === "lyrics" && (
         <aside className="side-panel">
           <header className="side-panel-header">
             <MdFormatQuote size={18} className="side-panel-icon" />
             <h2 className="side-panel-title">Lyrics</h2>
             <button
               className="side-panel-close"
-              onClick={() => setLyricsOpen(false)}
+              onClick={() => setDrawer("none")}
               aria-label="Close"
               title="Close"
             >
@@ -389,6 +413,10 @@ export default function PlaybackBar() {
             <CompactPanel />
           </div>
         </aside>
+      )}
+
+      {drawer === "visualizer" && (
+        <VisualizerDrawer onClose={() => setDrawer("none")} />
       )}
 
       {lastError && (
@@ -456,7 +484,7 @@ export default function PlaybackBar() {
           color: var(--md-on-surface-variant);
         }
         .side-panel-close:hover { background: var(--md-surface-variant); }
-        .side-panel-body { flex: 1; overflow: hidden; }
+        .side-panel-body { flex: 1; overflow: hidden; min-height: 0; }
       `}</style>
     </>
   );
@@ -483,6 +511,81 @@ function TimerItem({
     >
       {children}
     </button>
+  );
+}
+
+function VisualizerDrawer({ onClose }: { onClose: () => void }) {
+  const [style, setStyle] = useState<VisualizerStyle>("bars");
+
+  useEffect(() => {
+    api
+      .visualizerGetStyle()
+      .then((s) => {
+        if (s === "bars" || s === "waveform" || s === "mirror") {
+          setStyle(s);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  async function changeStyle(next: VisualizerStyle) {
+    setStyle(next);
+    try {
+      await api.visualizerSetStyle(next);
+    } catch {
+      /* silent */
+    }
+  }
+
+  return (
+    <aside className="side-panel">
+      <header className="side-panel-header">
+        <MdGraphicEq size={18} className="side-panel-icon" />
+        <h2 className="side-panel-title">Visualizer</h2>
+        <button
+          className="side-panel-close"
+          onClick={onClose}
+          aria-label="Close"
+          title="Close"
+        >
+          <MdClose size={18} />
+        </button>
+      </header>
+
+      <div
+        style={{
+          padding: "10px 16px",
+          borderBottom: "1px solid var(--md-surface-variant)",
+          display: "flex",
+          gap: 4,
+          flexShrink: 0,
+        }}
+      >
+        {(["bars", "mirror", "waveform"] as VisualizerStyle[]).map((s) => (
+          <button
+            key={s}
+            onClick={() => changeStyle(s)}
+            style={{
+              padding: "4px 12px",
+              borderRadius: 999,
+              fontSize: 12,
+              background:
+                style === s ? "var(--md-primary-container)" : "transparent",
+              color:
+                style === s
+                  ? "var(--md-on-primary-container)"
+                  : "var(--md-on-surface-variant)",
+            }}
+          >
+            {s[0].toUpperCase() + s.slice(1)}
+          </button>
+        ))}
+      </div>
+
+      <div style={{ flex: 1, minHeight: 0, padding: 16 }}>
+        <Visualizer style={style} />
+      </div>
+    </aside>
   );
 }
 

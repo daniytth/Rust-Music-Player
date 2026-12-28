@@ -1,5 +1,6 @@
 export type RepeatMode = "off" | "all" | "one";
 export type RgMode = "off" | "track" | "album";
+export type VisualizerStyle = "bars" | "waveform" | "mirror";
 
 export interface TrackRow {
   id: string;
@@ -57,3 +58,15 @@ export type SleepTimerInfo =
   | { kind: "minutes"; remaining_secs: number };
 
 export type SleepTimerKind = "end-of-track" | "minutes";
+
+export interface EqPreset {
+  id: string;
+  name: string;
+  gains: number[];
+}
+
+export interface EqState {
+  enabled: boolean;
+  preset: string;
+  gains: number[];
+}

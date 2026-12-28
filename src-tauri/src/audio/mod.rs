@@ -9,12 +9,18 @@ use std::sync::mpsc::{self, Sender};
 use std::time::Duration;
 use thiserror::Error;
 
+pub mod eq;
 mod pipeline;
 mod replaygain;
 pub mod sleep_timer;
+mod visualizer;
 
 use pipeline::{build_source, BoxedSource, SourceOpts};
 pub use replaygain::RgMode;
+pub use visualizer::VisualizerTap;
+
+pub const fn eq_num_bands() -> usize { eq::NUM_BANDS }
+pub fn eq_preset_gains(id: &str) -> Option<[f32; eq::NUM_BANDS]> { eq::preset_gains(id) }
 
 #[derive(Debug, Error)]
 pub enum AudioError {
@@ -93,6 +99,8 @@ pub struct AudioEngine {
     transcoded_path: Option<PathBuf>,
     speed: f32,
     replaygain_mode: RgMode,
+    eq_gains: Option<[f32; eq::NUM_BANDS]>,
+    visualizer: VisualizerTap,
     _stream_guard: StreamGuard,
 }
 
@@ -173,8 +181,16 @@ impl AudioEngine {
             transcoded_path: None,
             speed: 1.0,
             replaygain_mode: RgMode::Off,
+            eq_gains: None,
+            visualizer: VisualizerTap::new(),
             _stream_guard: guard,
         })
+    }
+
+    /// Get a shared handle to the visualizer tap so commands can read from it
+    /// without acquiring the audio mutex.
+    pub fn visualizer(&self) -> VisualizerTap {
+        self.visualizer.clone()
     }
 
     pub fn change_device(&mut self, device_name: Option<String>) -> Result<Option<String>, AudioError> {
@@ -193,7 +209,9 @@ impl AudioEngine {
                 if !was_playing {
                     if let Some(s) = &self.sink { s.pause(); }
                 }
-                let _ = self.seek(current_position);
+                if (self.speed - 1.0).abs() < 0.001 {
+                    let _ = self.seek(current_position);
+                }
             }
         }
 
@@ -205,10 +223,11 @@ impl AudioEngine {
         self.index = index.min(self.queue.len().saturating_sub(1));
     }
 
-    // ---- Playback options (v1.5.0) ----
+    // ---- Playback options ----
 
     pub fn speed(&self) -> f32 { self.speed }
     pub fn replaygain_mode(&self) -> RgMode { self.replaygain_mode }
+    pub fn eq_gains(&self) -> Option<[f32; eq::NUM_BANDS]> { self.eq_gains }
     pub fn options(&self) -> PlaybackOptions {
         PlaybackOptions { speed: self.speed, replaygain_mode: self.replaygain_mode }
     }
@@ -223,6 +242,11 @@ impl AudioEngine {
     pub fn set_replaygain_mode(&mut self, mode: RgMode) -> Result<(), AudioError> {
         if mode == self.replaygain_mode { return Ok(()); }
         self.replaygain_mode = mode;
+        self.rebuild_if_loaded()
+    }
+
+    pub fn set_eq(&mut self, gains: Option<[f32; eq::NUM_BANDS]>) -> Result<(), AudioError> {
+        self.eq_gains = gains;
         self.rebuild_if_loaded()
     }
 
@@ -247,8 +271,11 @@ impl AudioEngine {
             .map_err(|e| AudioError::Device(e.to_string()))?;
         sink.set_volume(self.volume);
         sink.append(BoxedSource::new(source));
-        // Seek before play to avoid a brief blip at track start.
-        let _ = sink.try_seek(pos);
+        // Only attempt position restore when speed == 1.0 — at other speeds
+        // the Speed source doesn't support try_seek, so this would fail anyway.
+        if (self.speed - 1.0).abs() < 0.001 {
+            let _ = sink.try_seek(pos);
+        }
         if play_after { sink.play(); } else { sink.pause(); }
         self.sink = Some(sink);
         self.loaded_path = Some(path.to_path_buf());
@@ -273,6 +300,8 @@ impl AudioEngine {
         let opts = SourceOpts {
             speed: self.speed,
             replaygain_gain,
+            eq_gains: self.eq_gains,
+            visualizer: Some(self.visualizer.clone()),
         };
         Ok(build_source(base, &opts))
     }
@@ -335,8 +364,6 @@ impl AudioEngine {
             }
         };
 
-        // rodio::Decoder yields i16 samples. convert_samples::<f32>() returns
-        // SamplesConverter<Decoder<...>, i16, f32>, which implements Source<Item = f32>.
         let source = decoder.convert_samples::<f32>();
         Ok(Box::new(source))
     }
@@ -425,17 +452,12 @@ impl AudioEngine {
 
     pub fn stop(&mut self) {
         if let Some(s) = self.sink.take() { s.stop(); }
-        // loaded_path is intentionally preserved — lets toggle_pause reload after
-        // a sleep-timer EOT. play_path() clears it explicitly on decode failure.
         self.transcoded_path = None;
     }
 
     pub fn seek(&mut self, pos: Duration) -> Result<(), AudioError> {
         if self.sink.is_none() { return Err(AudioError::NoTrack); }
 
-        // At speed 1.0, use the source's native try_seek (fast, precise).
-        // At other speeds, rodio's Speed source doesn't forward try_seek,
-        // so rebuild the source at the new position.
         if (self.speed - 1.0).abs() < 0.001 {
             self.sink.as_ref().unwrap()
                 .try_seek(pos)
@@ -509,8 +531,6 @@ impl AudioEngine {
         Some(path)
     }
 }
-
-// ---- ffmpeg helpers ----
 
 fn find_ffmpeg() -> Option<PathBuf> {
     let exe = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };

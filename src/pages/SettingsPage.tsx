@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import type { IconType } from "react-icons";
 import {
@@ -14,7 +14,7 @@ import { useDiscord } from "../stores/discord";
 import { usePlayer } from "../stores/player";
 import { useSleepTimer } from "../stores/sleepTimer";
 import type { ProviderInfo } from "../types/lyrics";
-import type { AudioDevice, RgMode } from "../types/audio";
+import type { AudioDevice, RgMode, EqState, EqPreset } from "../types/audio";
 import type { BrowserInfo, YtdlpOptions } from "../types/downloads";
 import UpdateChecker from "../components/UpdateChecker";
 
@@ -36,6 +36,15 @@ const FORMATS: { value: string; label: string }[] = [
   { value: "wav", label: "WAV — uncompressed" },
   { value: "best", label: "Original container — no re-encode" },
 ];
+
+const EQ_BAND_FREQS = [
+  31.25, 62.5, 125, 250, 500, 1000, 2000, 4000, 8000, 16000,
+];
+
+function formatBandFreq(hz: number): string {
+  if (hz >= 1000) return `${hz / 1000}K`;
+  return `${Math.round(hz)}`;
+}
 
 function formatRemaining(secs: number): string {
   if (secs >= 60) return `${Math.floor(secs / 60)}m ${secs % 60}s`;
@@ -95,6 +104,16 @@ export default function SettingsPage() {
   } = useSleepTimer();
   const [localSpeed, setLocalSpeed] = useState(speed);
 
+  // v1.6.0 — Equalizer
+  const [eq, setEqState] = useState<EqState>({
+    enabled: false,
+    preset: "flat",
+    gains: Array(10).fill(0) as number[],
+  });
+  const [eqPresets, setEqPresets] = useState<EqPreset[]>([]);
+  const [eqDirty, setEqDirty] = useState(false);
+  const eqApplyTimer = useRef<number | null>(null);
+
   const {
     config: discordCfg,
     status: discordStatus,
@@ -129,6 +148,14 @@ export default function SettingsPage() {
       .getAudioDevice()
       .then(setAudioDevice)
       .catch(() => {});
+    api
+      .eqPresets()
+      .then(setEqPresets)
+      .catch(() => {});
+    api
+      .getEq()
+      .then(setEqState)
+      .catch(() => {});
     loadDiscord();
     loadDiscordStatus();
   }, [loadProviders, loadDiscord, loadDiscordStatus]);
@@ -143,6 +170,19 @@ export default function SettingsPage() {
   useEffect(() => {
     setLocalSpeed(speed);
   }, [speed]);
+
+  // Debounced EQ apply — 500ms after the last change.
+  useEffect(() => {
+    if (!eqDirty) return;
+    if (eqApplyTimer.current) window.clearTimeout(eqApplyTimer.current);
+    eqApplyTimer.current = window.setTimeout(() => {
+      api.setEq(eq).catch(() => {});
+      setEqDirty(false);
+    }, 500);
+    return () => {
+      if (eqApplyTimer.current) window.clearTimeout(eqApplyTimer.current);
+    };
+  }, [eq, eqDirty]);
 
   async function onClearLyricsCache() {
     await clearCache();
@@ -237,6 +277,38 @@ export default function SettingsPage() {
     if (localSpeed !== speed) {
       await setSpeed(localSpeed);
     }
+  }
+
+  // ---- EQ helpers ----
+
+  function toggleEqEnabled(enabled: boolean) {
+    setEqState((prev) => ({ ...prev, enabled }));
+    setEqDirty(true);
+  }
+
+  function changeEqPreset(presetId: string) {
+    if (presetId === "custom") {
+      setEqState((prev) => ({ ...prev, preset: "custom" }));
+    } else {
+      const preset = eqPresets.find((p) => p.id === presetId);
+      if (preset) {
+        setEqState((prev) => ({
+          ...prev,
+          preset: presetId,
+          gains: [...preset.gains],
+        }));
+      }
+    }
+    setEqDirty(true);
+  }
+
+  function updateEqGain(index: number, value: number) {
+    setEqState((prev) => {
+      const next = [...prev.gains];
+      next[index] = value;
+      return { ...prev, preset: "custom", gains: next };
+    });
+    setEqDirty(true);
   }
 
   function move(id: string, direction: -1 | 1) {
@@ -424,6 +496,156 @@ export default function SettingsPage() {
           )}
         </div>
 
+        <h2>Equalizer</h2>
+        <p style={{ color: "var(--md-on-surface-variant)" }}>
+          10-band graphic equalizer. Changes apply with a brief pause — the app
+          rebuilds the audio pipeline at the current position.
+        </p>
+
+        <div
+          style={{
+            display: "flex",
+            gap: 16,
+            alignItems: "center",
+            margin: "8px 0 16px",
+            flexWrap: "wrap",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <Switch checked={eq.enabled} onChange={toggleEqEnabled} />
+            <span style={{ fontSize: 14 }}>
+              {eq.enabled ? "Enabled" : "Disabled"}
+            </span>
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <label
+              style={{ fontSize: 13, color: "var(--md-on-surface-variant)" }}
+            >
+              Preset:
+            </label>
+            <select
+              value={eq.preset}
+              onChange={(e) => changeEqPreset(e.target.value)}
+              disabled={!eq.enabled}
+              style={{
+                padding: "6px 10px",
+                borderRadius: 8,
+                border: "1px solid var(--md-outline)",
+                background: "var(--md-surface)",
+                color: "var(--md-on-surface)",
+                minWidth: 160,
+                opacity: eq.enabled ? 1 : 0.5,
+              }}
+            >
+              {eqPresets.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+              <option value="custom">Custom</option>
+            </select>
+          </div>
+        </div>
+
+        <div
+          className="eq-bands"
+          style={{
+            display: "flex",
+            gap: 10,
+            padding: "16px 4px 20px",
+            background: "var(--md-surface-variant)",
+            borderRadius: 12,
+            marginBottom: 24,
+            opacity: eq.enabled ? 1 : 0.55,
+          }}
+        >
+          {EQ_BAND_FREQS.map((freq, i) => (
+            <div
+              key={i}
+              className="eq-band"
+              style={{
+                flex: 1,
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                gap: 6,
+              }}
+            >
+              <span
+                style={{
+                  fontSize: 11,
+                  color: "var(--md-on-surface-variant)",
+                  fontWeight: 500,
+                }}
+              >
+                {formatBandFreq(freq)}
+              </span>
+              <input
+                type="range"
+                min={-12}
+                max={12}
+                step={0.5}
+                value={eq.gains[i] ?? 0}
+                onChange={(e) => updateEqGain(i, Number(e.target.value))}
+                disabled={!eq.enabled}
+                className="eq-slider"
+                style={{
+                  writingMode:
+                    "vertical-lr" as React.CSSProperties["writingMode"],
+                  direction: "rtl",
+                  width: 24,
+                  height: 130,
+                  accentColor: "var(--md-primary)",
+                  cursor: eq.enabled ? "pointer" : "not-allowed",
+                }}
+              />
+              <span
+                style={{
+                  fontSize: 10,
+                  color: "var(--md-on-surface-variant)",
+                  minWidth: 36,
+                  textAlign: "center",
+                }}
+              >
+                {(eq.gains[i] ?? 0) >= 0 ? "+" : ""}
+                {(eq.gains[i] ?? 0).toFixed(1)}
+              </span>
+            </div>
+          ))}
+        </div>
+
+        <h2>ReplayGain</h2>
+        <p style={{ color: "var(--md-on-surface-variant)" }}>
+          Normalizes volume across tracks by reading ReplayGain tags. Peak
+          values are respected to prevent clipping.
+        </p>
+        <div
+          style={{
+            display: "flex",
+            gap: 8,
+            alignItems: "center",
+            margin: "8px 0 24px",
+          }}
+        >
+          <select
+            value={replaygainMode}
+            onChange={(e) => setReplaygainMode(e.target.value as RgMode)}
+            style={{
+              padding: "8px 12px",
+              borderRadius: 8,
+              border: "1px solid var(--md-outline)",
+              background: "var(--md-surface)",
+              color: "var(--md-on-surface)",
+              minWidth: 200,
+            }}
+          >
+            <option value="off">Off</option>
+            <option value="track">Per-track gain</option>
+            <option value="album">Per-album gain</option>
+          </select>
+        </div>
+
         <h2>Playback speed</h2>
         <p style={{ color: "var(--md-on-surface-variant)" }}>
           Pitch shifts at speeds other than 1× — this uses simple resampling.
@@ -460,37 +682,6 @@ export default function SettingsPage() {
               Reset
             </button>
           )}
-        </div>
-
-        <h2>ReplayGain</h2>
-        <p style={{ color: "var(--md-on-surface-variant)" }}>
-          Normalizes volume across tracks by reading ReplayGain tags. Peak
-          values are respected to prevent clipping.
-        </p>
-        <div
-          style={{
-            display: "flex",
-            gap: 8,
-            alignItems: "center",
-            margin: "8px 0 24px",
-          }}
-        >
-          <select
-            value={replaygainMode}
-            onChange={(e) => setReplaygainMode(e.target.value as RgMode)}
-            style={{
-              padding: "8px 12px",
-              borderRadius: 8,
-              border: "1px solid var(--md-outline)",
-              background: "var(--md-surface)",
-              color: "var(--md-on-surface)",
-              minWidth: 200,
-            }}
-          >
-            <option value="off">Off</option>
-            <option value="track">Per-track gain</option>
-            <option value="album">Per-album gain</option>
-          </select>
         </div>
 
         <h2>Sleep timer</h2>
@@ -1064,7 +1255,7 @@ export default function SettingsPage() {
             style={inputStyle}
             value={lrcredUa}
             onChange={(e) => setLrcredUa(e.target.value)}
-            placeholder="DesktopMusicPlayer/1.5.0 (+https://github.com/you/repo; you@example.com)"
+            placeholder="DesktopMusicPlayer/1.6.0 (+https://github.com/you/repo; you@example.com)"
           />
           <button onClick={saveLrcredUa}>Save</button>
           {lrcredUaSaved && (
