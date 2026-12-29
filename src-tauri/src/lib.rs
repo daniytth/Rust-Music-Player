@@ -16,8 +16,7 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::audio::sleep_timer::{SleepTimerKind, SleepTimerState};
-use crate::audio::RgMode;
-use crate::audio::VisualizerTap;
+use crate::audio::{AdvanceResult, RgMode, VisualizerTap};
 
 pub struct AppState {
     pub audio: Arc<Mutex<audio::AudioEngine>>,
@@ -80,7 +79,7 @@ pub fn run() {
                 let _ = audio.set_replaygain_mode(RgMode::from_str(&mode_str));
             }
 
-            // v1.6.0: restore EQ state on startup
+            // Restore EQ
             {
                 let enabled = db
                     .query_row(
@@ -114,9 +113,24 @@ pub fn run() {
                 }
             }
 
-            // Shared visualizer tap — the AudioEngine holds a clone, and
-            // Tauri's state store gets another clone so commands can read
-            // from it without acquiring the audio mutex.
+            // v1.7.0: restore crossfade settings
+            if let Ok(cf_str) = db.query_row(
+                "SELECT value FROM settings WHERE key = 'crossfade_secs'",
+                [],
+                |r| r.get::<_, String>(0),
+            ) {
+                if let Ok(secs) = cf_str.parse::<f32>() {
+                    audio.set_crossfade_secs(secs);
+                }
+            }
+            if let Ok(skip_str) = db.query_row(
+                "SELECT value FROM settings WHERE key = 'fade_skip_on_transcode'",
+                [],
+                |r| r.get::<_, String>(0),
+            ) {
+                audio.set_fade_skip_on_transcode(skip_str != "false");
+            }
+
             let visualizer_tap: VisualizerTap = audio.visualizer();
 
             let audio_arc = Arc::new(Mutex::new(audio));
@@ -184,6 +198,8 @@ pub fn run() {
             commands::get_playback_options,
             commands::set_playback_speed,
             commands::set_replaygain_mode,
+            commands::set_crossfade_secs,
+            commands::set_fade_skip_on_transcode,
             commands::sleep_timer_get,
             commands::sleep_timer_set,
             commands::sleep_timer_cancel,
@@ -243,13 +259,15 @@ fn spawn_advance_thread(
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_millis(250));
 
-        let finished = audio.lock().is_finished();
-        if finished {
-            let is_eot = {
-                let st = sleep_timer.lock();
-                matches!(st.as_ref().map(|s| &s.kind), Some(SleepTimerKind::EndOfTrack))
-            };
-            if is_eot {
+        // Sleep-timer EOT check runs BEFORE tick_advance so it can preempt
+        // a crossfade that would otherwise start the next track.
+        let is_eot = {
+            let st = sleep_timer.lock();
+            matches!(st.as_ref().map(|s| &s.kind), Some(SleepTimerKind::EndOfTrack))
+        };
+        if is_eot {
+            let finished = audio.lock().is_finished();
+            if finished {
                 *sleep_timer.lock() = None;
                 audio.lock().stop();
                 let _ = handle.emit("sleep-timer:triggered", ());
@@ -258,34 +276,77 @@ fn spawn_advance_thread(
             }
         }
 
-        let should_advance = {
-            let engine = audio.lock();
-            engine.is_finished() && !engine.queue().is_empty()
-        };
-        if !should_advance { continue; }
+        let result = audio.lock().tick_advance();
 
-        let mut engine = audio.lock();
-        let Some(path) = engine.play_next() else { continue };
-        let index = engine.index();
-        drop(engine);
+        match result {
+            AdvanceResult::Continue | AdvanceResult::Preloading => {}
+            AdvanceResult::TrackChanged => {
+                let (path, index) = {
+                    let engine = audio.lock();
+                    (
+                        engine.loaded_path().map(|p| p.to_path_buf()),
+                        engine.index(),
+                    )
+                };
+                if let Some(path) = path {
+                    // Look up durations for this track and the peeked next one
+                    // before releasing the DB lock.
+                    let (new_dur, next_dur, track_id): (Option<u64>, Option<u64>, Option<String>) = {
+                        let conn = db.lock();
+                        library::record_play(&conn, &path);
 
-        let conn = db.lock();
-        library::record_play(&conn, &path);
-        let track_id: Option<String> = conn
-            .query_row(
-                "SELECT id FROM tracks WHERE path = ?1",
-                [&path.to_string_lossy().as_ref()],
-                |r| r.get(0),
-            )
-            .ok();
-        let _ = handle.emit(
-            "player:track-changed",
-            TrackChanged {
-                path: path.to_string_lossy().into_owned(),
-                index,
-                track_id,
-            },
-        );
+                        let new_dur: Option<u64> = conn
+                            .query_row(
+                                "SELECT duration_ms FROM tracks WHERE path = ?1",
+                                [&path.to_string_lossy().as_ref()],
+                                |r| r.get::<_, Option<i64>>(0),
+                            )
+                            .ok()
+                            .flatten()
+                            .and_then(|ms| if ms > 0 { Some(ms as u64) } else { None });
+
+                        let next_path = audio.lock().peek_next_for_thread().map(|(_, p)| p);
+                        let next_dur: Option<u64> = next_path
+                            .as_ref()
+                            .and_then(|np| {
+                                conn.query_row(
+                                    "SELECT duration_ms FROM tracks WHERE path = ?1",
+                                    [&np.to_string_lossy().as_ref()],
+                                    |r| r.get::<_, Option<i64>>(0),
+                                )
+                                .ok()
+                                .flatten()
+                            })
+                            .and_then(|ms| if ms > 0 { Some(ms as u64) } else { None });
+
+                        let track_id: Option<String> = conn
+                            .query_row(
+                                "SELECT id FROM tracks WHERE path = ?1",
+                                [&path.to_string_lossy().as_ref()],
+                                |r| r.get(0),
+                            )
+                            .ok();
+
+                        (new_dur, next_dur, track_id)
+                    };
+
+                    {
+                        let mut engine = audio.lock();
+                        engine.set_current_duration_ms(new_dur);
+                        engine.set_next_duration_ms(next_dur);
+                    }
+
+                    let _ = handle.emit(
+                        "player:track-changed",
+                        TrackChanged {
+                            path: path.to_string_lossy().into_owned(),
+                            index,
+                            track_id,
+                        },
+                    );
+                }
+            }
+        }
     });
 }
 

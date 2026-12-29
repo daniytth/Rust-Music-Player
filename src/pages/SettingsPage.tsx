@@ -96,13 +96,23 @@ export default function SettingsPage() {
   const [deviceSwitching, setDeviceSwitching] = useState(false);
 
   // v1.5.0
-  const { speed, replaygainMode, setSpeed, setReplaygainMode } = usePlayer();
+  const {
+    speed,
+    replaygainMode,
+    crossfadeSecs,
+    fadeSkipOnTranscode,
+    setSpeed,
+    setReplaygainMode,
+    setCrossfadeSecs,
+    setFadeSkipOnTranscode,
+  } = usePlayer();
   const {
     info: timerInfo,
     set: setTimer,
     cancel: cancelTimer,
   } = useSleepTimer();
   const [localSpeed, setLocalSpeed] = useState(speed);
+  const [localCrossfade, setLocalCrossfade] = useState(0);
 
   // v1.6.0 — Equalizer
   const [eq, setEqState] = useState<EqState>({
@@ -171,7 +181,10 @@ export default function SettingsPage() {
     setLocalSpeed(speed);
   }, [speed]);
 
-  // Debounced EQ apply — 500ms after the last change.
+  useEffect(() => {
+    setLocalCrossfade(crossfadeSecs);
+  }, [crossfadeSecs]);
+
   useEffect(() => {
     if (!eqDirty) return;
     if (eqApplyTimer.current) window.clearTimeout(eqApplyTimer.current);
@@ -276,6 +289,12 @@ export default function SettingsPage() {
   async function commitSpeed() {
     if (localSpeed !== speed) {
       await setSpeed(localSpeed);
+    }
+  }
+
+  async function commitCrossfade() {
+    if (localCrossfade !== crossfadeSecs) {
+      await setCrossfadeSecs(localCrossfade);
     }
   }
 
@@ -614,6 +633,69 @@ export default function SettingsPage() {
             </div>
           ))}
         </div>
+
+        <h2>Crossfade</h2>
+        <p style={{ color: "var(--md-on-surface-variant)" }}>
+          When greater than 0, the outgoing track fades out while the next fades
+          in. At 0, tracks transition gaplessly — the next starts the moment the
+          previous ends, with no silence.
+        </p>
+        <div
+          style={{
+            display: "flex",
+            gap: 12,
+            alignItems: "center",
+            margin: "8px 0 12px",
+          }}
+        >
+          <input
+            type="range"
+            min={0}
+            max={12}
+            step={0.5}
+            value={localCrossfade}
+            onChange={(e) => setLocalCrossfade(Number(e.target.value))}
+            onPointerUp={commitCrossfade}
+            onKeyUp={commitCrossfade}
+            style={{ flex: 1, maxWidth: 400 }}
+          />
+          <span style={{ minWidth: 64, textAlign: "right", fontSize: 14 }}>
+            {localCrossfade === 0 ? "Gapless" : `${localCrossfade.toFixed(1)}s`}
+          </span>
+          {localCrossfade !== 0 && (
+            <button
+              onClick={async () => {
+                setLocalCrossfade(0);
+                await setCrossfadeSecs(0);
+              }}
+            >
+              Gapless
+            </button>
+          )}
+        </div>
+        <label
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            margin: "8px 0 24px",
+            fontSize: 13,
+            color:
+              localCrossfade === 0 ? "var(--md-on-surface-variant)" : "inherit",
+            opacity: localCrossfade === 0 ? 0.5 : 1,
+          }}
+        >
+          <input
+            type="checkbox"
+            checked={fadeSkipOnTranscode}
+            onChange={(e) => setFadeSkipOnTranscode(e.target.checked)}
+            disabled={localCrossfade === 0}
+          />
+          Skip crossfade when the incoming track needs ffmpeg transcode
+          <span style={{ fontSize: 11, opacity: 0.7 }}>
+            (transcode blocks for 1–3s — can't be hidden inside a fade)
+          </span>
+        </label>
 
         <h2>ReplayGain</h2>
         <p style={{ color: "var(--md-on-surface-variant)" }}>
@@ -1255,7 +1337,7 @@ export default function SettingsPage() {
             style={inputStyle}
             value={lrcredUa}
             onChange={(e) => setLrcredUa(e.target.value)}
-            placeholder="DesktopMusicPlayer/1.6.0 (+https://github.com/you/repo; you@example.com)"
+            placeholder="DesktopMusicPlayer/1.7.0 (+https://github.com/you/repo; you@example.com)"
           />
           <button onClick={saveLrcredUa}>Save</button>
           {lrcredUaSaved && (

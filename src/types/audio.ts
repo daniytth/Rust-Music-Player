@@ -51,6 +51,8 @@ export interface AudioDevice {
 export interface PlaybackOptions {
   speed: number;
   replaygainMode: RgMode;
+  crossfadeSecs: number;
+  fadeSkipOnTranscode: boolean;
 }
 
 export type SleepTimerInfo =

@@ -13,6 +13,8 @@ interface PlayerStore {
   repeat: RepeatMode;
   speed: number;
   replaygainMode: RgMode;
+  crossfadeSecs: number;
+  fadeSkipOnTranscode: boolean;
   lastError: string | null;
 
   loadQueue: (tracks: TrackRow[], start: number) => Promise<void>;
@@ -38,6 +40,8 @@ interface PlayerStore {
   loadPlaybackOptions: () => Promise<void>;
   setSpeed: (speed: number) => Promise<void>;
   setReplaygainMode: (mode: RgMode) => Promise<void>;
+  setCrossfadeSecs: (secs: number) => Promise<void>;
+  setFadeSkipOnTranscode: (on: boolean) => Promise<void>;
 }
 
 export const usePlayer = create<PlayerStore>((set, get) => ({
@@ -51,6 +55,8 @@ export const usePlayer = create<PlayerStore>((set, get) => ({
   repeat: "off",
   speed: 1,
   replaygainMode: "off",
+  crossfadeSecs: 0,
+  fadeSkipOnTranscode: true,
   lastError: null,
 
   async loadQueue(tracks, start) {
@@ -219,7 +225,12 @@ export const usePlayer = create<PlayerStore>((set, get) => ({
 
   async loadPlaybackOptions() {
     const opts = await api.getPlaybackOptions();
-    set({ speed: opts.speed, replaygainMode: opts.replaygainMode });
+    set({
+      speed: opts.speed,
+      replaygainMode: opts.replaygainMode,
+      crossfadeSecs: opts.crossfadeSecs,
+      fadeSkipOnTranscode: opts.fadeSkipOnTranscode,
+    });
   },
 
   async setSpeed(speed) {
@@ -235,6 +246,24 @@ export const usePlayer = create<PlayerStore>((set, get) => ({
     try {
       await api.setReplaygainMode(mode);
       set({ replaygainMode: mode });
+    } catch (e) {
+      set({ lastError: String(e) });
+    }
+  },
+
+  async setCrossfadeSecs(secs) {
+    try {
+      await api.setCrossfadeSecs(secs);
+      set({ crossfadeSecs: secs });
+    } catch (e) {
+      set({ lastError: String(e) });
+    }
+  },
+
+  async setFadeSkipOnTranscode(on) {
+    try {
+      await api.setFadeSkipOnTranscode(on);
+      set({ fadeSkipOnTranscode: on });
     } catch (e) {
       set({ lastError: String(e) });
     }

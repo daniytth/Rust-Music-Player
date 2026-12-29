@@ -99,6 +99,12 @@ export const api = {
   setReplaygainMode: (mode: RgMode) =>
     invoke<void>("set_replaygain_mode", { mode }),
 
+  // ---- Crossfade ----
+  setCrossfadeSecs: (secs: number) =>
+    invoke<void>("set_crossfade_secs", { secs }),
+  setFadeSkipOnTranscode: (on: boolean) =>
+    invoke<void>("set_fade_skip_on_transcode", { on }),
+
   // ---- Sleep timer ----
   sleepTimerGet: () => invoke<SleepTimerInfo | null>("sleep_timer_get"),
   sleepTimerSet: (kind: SleepTimerKind, minutes?: number) =>
