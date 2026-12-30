@@ -54,23 +54,26 @@ pub fn extract_artwork(path: &Path) -> Option<Vec<u8>> {
 }
 
 /// Write metadata edits back to the file's tags. Does not touch artwork.
-/// Returns Err if the file can't be written (read-only, unsupported format).
 pub fn write_metadata(path: &Path, edit: &EditMeta) -> Result<(), String> {
     let mut tagged = Probe::open(path)
         .map_err(|e| format!("open: {}", e))?
         .read()
         .map_err(|e| format!("read: {}", e))?;
 
-    // Ensure a tag exists — create Vorbis Comments / ID3v2 / MP4 atom
     let tag_type = tagged.primary_tag_type();
     if tagged.primary_tag().is_none() && tagged.first_tag().is_none() {
         tagged.insert_tag(lofty::tag::Tag::new(tag_type));
     }
 
-    let tag = tagged
-        .primary_tag_mut()
-        .or_else(|| tagged.first_tag_mut())
-        .ok_or_else(|| "no writable tag".to_string())?;
+    // Borrow-checker-safe: check immutable first, then take mutable.
+    let has_primary = tagged.primary_tag().is_some();
+    let tag = if has_primary {
+        tagged.primary_tag_mut().unwrap()
+    } else {
+        tagged
+            .first_tag_mut()
+            .ok_or_else(|| "no writable tag".to_string())?
+    };
 
     match &edit.title {
         Some(s) if !s.is_empty() => tag.set_title(s.clone()),
@@ -116,12 +119,16 @@ pub fn write_artwork(path: &Path, bytes: &[u8]) -> Result<(), String> {
         tagged.insert_tag(lofty::tag::Tag::new(tag_type));
     }
 
-    let tag = tagged
-        .primary_tag_mut()
-        .or_else(|| tagged.first_tag_mut())
-        .ok_or_else(|| "no writable tag".to_string())?;
+    // Borrow-checker-safe: check immutable first, then take mutable.
+    let has_primary = tagged.primary_tag().is_some();
+    let tag = if has_primary {
+        tagged.primary_tag_mut().unwrap()
+    } else {
+        tagged
+            .first_tag_mut()
+            .ok_or_else(|| "no writable tag".to_string())?
+    };
 
-    // Preserve the existing picture's MIME type if there is one, else guess
     let mime = tag
         .pictures()
         .first()

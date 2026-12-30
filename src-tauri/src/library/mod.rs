@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Emitter};
 use uuid::Uuid;
 
+pub mod duplicates;
 pub mod watcher;
 
 const AUDIO_EXTS: &[&str] = &["mp3","m4a","aac","flac","wav","ogg","opus"];

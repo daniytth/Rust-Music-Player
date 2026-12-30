@@ -1,7 +1,7 @@
 use crate::audio::eq::{self as eq_mod, EqPreset, EqState};
 use crate::audio::sleep_timer::{SleepTimerInfo, SleepTimerState};
 use crate::audio::RgMode;
-use crate::library::{self, ScanReport};
+use crate::library::ScanReport;
 use crate::metadata::{self, TrackMeta};
 use crate::AppState;
 use rusqlite::Connection;
@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 pub mod discord;
 pub mod downloads;
+pub mod library;
 pub mod lyrics;
 pub mod online;
 
@@ -117,7 +118,7 @@ pub fn scan_folder(
          ON CONFLICT(key) DO UPDATE SET value = excluded.value",
         [&path],
     );
-    Ok(library::scan_folder(Path::new(&path), &conn, &app))
+        Ok(crate::library::scan_folder(Path::new(&path), &conn, &app))
 }
 
 #[tauri::command]
@@ -659,7 +660,7 @@ pub fn play_track(
     drop(engine);
 
     let conn = state.db.lock();
-    library::record_play(&conn, Path::new(&path));
+        crate::library::record_play(&conn, Path::new(&path));
     Ok(())
 }
 
@@ -671,7 +672,7 @@ pub fn play_next(state: State<'_, AppState>) -> Result<Option<TrackRow>, String>
     };
     drop(engine);
     let conn = state.db.lock();
-    library::record_play(&conn, &path);
+        crate::library::record_play(&conn, &path);
     Ok(track_by_path(&conn, &path.to_string_lossy()))
 }
 
@@ -683,7 +684,7 @@ pub fn play_previous(state: State<'_, AppState>) -> Result<Option<TrackRow>, Str
     };
     drop(engine);
     let conn = state.db.lock();
-    library::record_play(&conn, &path);
+        crate::library::record_play(&conn, &path);
     Ok(track_by_path(&conn, &path.to_string_lossy()))
 }
 
