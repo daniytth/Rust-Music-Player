@@ -24,6 +24,7 @@ import type {
   YtdlpOptions,
 } from "../types/downloads";
 import type { DiscordConfig, DiscordStatus } from "../types/discord";
+import type { DuplicateGroup, EditMeta } from "../types/library";
 
 export const api = {
   // ---- Library ----
@@ -98,8 +99,6 @@ export const api = {
     invoke<number>("set_playback_speed", { speed }),
   setReplaygainMode: (mode: RgMode) =>
     invoke<void>("set_replaygain_mode", { mode }),
-
-  // ---- Crossfade ----
   setCrossfadeSecs: (secs: number) =>
     invoke<void>("set_crossfade_secs", { secs }),
   setFadeSkipOnTranscode: (on: boolean) =>
@@ -124,6 +123,18 @@ export const api = {
   visualizerGetStyle: () => invoke<string>("visualizer_get_style"),
   visualizerSetStyle: (style: VisualizerStyle) =>
     invoke<void>("visualizer_set_style", { style }),
+
+  // ---- v1.8.0: Library power features ----
+  findDuplicates: () => invoke<DuplicateGroup[]>("find_duplicates"),
+  deleteDuplicate: (trackId: string, deleteFile: boolean) =>
+    invoke<void>("delete_duplicate", { trackId, deleteFile }),
+  editTrackMetadata: (trackId: string, edit: EditMeta) =>
+    invoke<TrackRow>("edit_track_metadata", { trackId, edit }),
+  editTrackArtwork: (trackId: string, imagePath: string) =>
+    invoke<string | null>("edit_track_artwork", { trackId, imagePath }),
+  watcherStart: (folder: string) => invoke<void>("watcher_start", { folder }),
+  watcherStop: () => invoke<void>("watcher_stop"),
+  watcherStatus: () => invoke<string | null>("watcher_status"),
 
   // ---- Lyrics ----
   lyricsFetch: (

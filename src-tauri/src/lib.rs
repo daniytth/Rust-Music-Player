@@ -11,12 +11,14 @@ mod settings;
 
 use parking_lot::Mutex;
 use serde::Serialize;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::audio::sleep_timer::{SleepTimerKind, SleepTimerState};
 use crate::audio::{AdvanceResult, RgMode, VisualizerTap};
+use crate::library::watcher::FolderWatcher;
 
 pub struct AppState {
     pub audio: Arc<Mutex<audio::AudioEngine>>,
@@ -24,6 +26,7 @@ pub struct AppState {
     pub downloads: Arc<downloads::DownloadManager>,
     pub discord: Arc<discord::DiscordManager>,
     pub sleep_timer: Arc<Mutex<Option<SleepTimerState>>>,
+    pub watcher: Arc<FolderWatcher>,
 }
 
 #[derive(Clone, Serialize)]
@@ -113,7 +116,7 @@ pub fn run() {
                 }
             }
 
-            // v1.7.0: restore crossfade settings
+            // Restore crossfade settings
             if let Ok(cf_str) = db.query_row(
                 "SELECT value FROM settings WHERE key = 'crossfade_secs'",
                 [],
@@ -141,6 +144,32 @@ pub fn run() {
             ));
             let discord = Arc::new(discord::DiscordManager::new());
             let sleep_timer: Arc<Mutex<Option<SleepTimerState>>> = Arc::new(Mutex::new(None));
+            let watcher = Arc::new(FolderWatcher::new());
+
+            // v1.8.0: auto-start watcher if previously enabled
+            let watch_enabled = db_arc
+                .lock()
+                .query_row(
+                    "SELECT value FROM settings WHERE key = 'watch_enabled'",
+                    [],
+                    |r| r.get::<_, String>(0),
+                )
+                .ok()
+                .map(|v| v == "true")
+                .unwrap_or(false);
+            if watch_enabled {
+                if let Ok(folder_str) = db_arc.lock().query_row(
+                    "SELECT value FROM settings WHERE key = 'music_folder'",
+                    [],
+                    |r| r.get::<_, String>(0),
+                ) {
+                    let _ = watcher.start(
+                        Path::new(&folder_str),
+                        app.handle().clone(),
+                        db_arc.clone(),
+                    );
+                }
+            }
 
             app.manage(AppState {
                 audio: audio_arc.clone(),
@@ -148,6 +177,7 @@ pub fn run() {
                 downloads,
                 discord: discord.clone(),
                 sleep_timer: sleep_timer.clone(),
+                watcher,
             });
             app.manage(visualizer_tap);
 
@@ -211,6 +241,13 @@ pub fn run() {
             commands::visualizer_set_enabled,
             commands::visualizer_get_style,
             commands::visualizer_set_style,
+            commands::library::find_duplicates,
+            commands::library::delete_duplicate,
+            commands::library::edit_track_metadata,
+            commands::library::edit_track_artwork,
+            commands::library::watcher_start,
+            commands::library::watcher_stop,
+            commands::library::watcher_status,
             commands::lyrics::lyrics_fetch,
             commands::lyrics::lyrics_cache_clear,
             commands::lyrics::lyrics_providers_list,
@@ -259,8 +296,7 @@ fn spawn_advance_thread(
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_millis(250));
 
-        // Sleep-timer EOT check runs BEFORE tick_advance so it can preempt
-        // a crossfade that would otherwise start the next track.
+        // Sleep-timer EOT check runs BEFORE tick_advance
         let is_eot = {
             let st = sleep_timer.lock();
             matches!(st.as_ref().map(|s| &s.kind), Some(SleepTimerKind::EndOfTrack))
@@ -289,8 +325,6 @@ fn spawn_advance_thread(
                     )
                 };
                 if let Some(path) = path {
-                    // Look up durations for this track and the peeked next one
-                    // before releasing the DB lock.
                     let (new_dur, next_dur, track_id): (Option<u64>, Option<u64>, Option<String>) = {
                         let conn = db.lock();
                         library::record_play(&conn, &path);

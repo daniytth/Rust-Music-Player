@@ -95,6 +95,9 @@ export default function SettingsPage() {
   const [audioDevice, setAudioDevice] = useState<string | null>(null);
   const [deviceSwitching, setDeviceSwitching] = useState(false);
 
+  // v1.8.0 — folder watcher
+  const [watchedFolder, setWatchedFolder] = useState<string | null>(null);
+
   // v1.5.0
   const {
     speed,
@@ -165,6 +168,10 @@ export default function SettingsPage() {
     api
       .getEq()
       .then(setEqState)
+      .catch(() => {});
+    api
+      .watcherStatus()
+      .then(setWatchedFolder)
       .catch(() => {});
     loadDiscord();
     loadDiscordStatus();
@@ -803,6 +810,42 @@ export default function SettingsPage() {
           )}
         </div>
 
+        <h2>Folder watcher</h2>
+        <p style={{ color: "var(--md-on-surface-variant)" }}>
+          When enabled, the app watches the current music folder and imports new
+          audio files automatically. Duplicates are skipped, so this is safe to
+          leave on. Only one folder is watched at a time — change it by scanning
+          a new folder.
+        </p>
+        <div
+          style={{
+            display: "flex",
+            gap: 8,
+            alignItems: "center",
+            margin: "8px 0 24px",
+          }}
+        >
+          <span style={{ fontSize: 13 }}>
+            {watchedFolder ? (
+              <>
+                Watching: <code>{watchedFolder}</code>
+              </>
+            ) : (
+              "Not watching"
+            )}
+          </span>
+          {watchedFolder && (
+            <button
+              onClick={async () => {
+                await api.watcherStop();
+                setWatchedFolder(null);
+              }}
+            >
+              Stop
+            </button>
+          )}
+        </div>
+
         <h2>Audio transcode cache</h2>
         <p style={{ color: "var(--md-on-surface-variant)" }}>
           When a file can't be decoded directly (e.g. some Opus or WebM
@@ -1337,7 +1380,7 @@ export default function SettingsPage() {
             style={inputStyle}
             value={lrcredUa}
             onChange={(e) => setLrcredUa(e.target.value)}
-            placeholder="DesktopMusicPlayer/1.7.0 (+https://github.com/you/repo; you@example.com)"
+            placeholder="DesktopMusicPlayer/1.8.0 (+https://github.com/you/repo; you@example.com)"
           />
           <button onClick={saveLrcredUa}>Save</button>
           {lrcredUaSaved && (

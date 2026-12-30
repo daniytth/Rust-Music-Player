@@ -1,6 +1,6 @@
 [package]
 name = "desktop-music-player"
-version = "1.7.0"
+version = "1.8.0"
 edition = "2021"
 
 [lib]
@@ -30,3 +30,4 @@ tokio = { version = "1", features = ["fs", "io-util", "net", "time", "process"] 
 base64 = "0.23"
 biquad = "0.4"
 rustfft = "6"
+notify = "7"
