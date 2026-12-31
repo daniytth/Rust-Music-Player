@@ -7,6 +7,8 @@ pub struct PlayerSnapshot {
     pub path: Option<PathBuf>,
     pub playing: bool,
     pub position_ms: u64,
+    pub duration_ms: Option<u64>,
+    pub speed: f32,
     pub title: Option<String>,
     pub artist: Option<String>,
     pub album: Option<String>,
@@ -18,6 +20,8 @@ impl PlayerSnapshot {
             path: None,
             playing: false,
             position_ms: 0,
+            duration_ms: None,
+            speed: 1.0,
             title: None,
             artist: None,
             album: None,
@@ -59,9 +63,16 @@ pub fn build_activity(snapshot: &PlayerSnapshot, cfg: &DiscordConfig) -> Option<
     activity.insert("state".into(), json!(state_text));
 
     if cfg.show_elapsed && snapshot.playing {
-        let now = unix_now();
-        let start = now.saturating_sub(snapshot.position_ms / 1000);
-        activity.insert("timestamps".into(), json!({ "start": start }));
+        let start = start_ms(snapshot);
+        let mut timestamps = serde_json::Map::new();
+        timestamps.insert("start".into(), json!(start));
+        // Start + end together make Discord draw the progress bar.
+        if let Some(duration) = snapshot.duration_ms.filter(|d| *d > 0) {
+            // position() is wall-clock time, so scale the length by the playback speed.
+            let length = (duration as f64 / snapshot.speed as f64) as u64;
+            timestamps.insert("end".into(), json!(start + length));
+        }
+        activity.insert("timestamps".into(), Value::Object(timestamps));
     }
 
     if !cfg.large_image_key.trim().is_empty() {
@@ -85,9 +96,14 @@ fn filename(path: &str) -> Option<String> {
         .map(|s| s.to_string())
 }
 
-fn unix_now() -> u64 {
+/// Unix time (ms) at which the current track would have started.
+pub fn start_ms(snapshot: &PlayerSnapshot) -> u64 {
+    unix_now_ms().saturating_sub(snapshot.position_ms)
+}
+
+fn unix_now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
+        .map(|d| d.as_millis() as u64)
         .unwrap_or(0)
 }

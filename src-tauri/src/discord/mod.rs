@@ -2,7 +2,7 @@ mod activity;
 mod ipc;
 
 use crate::audio::AudioEngine;
-use activity::{build_activity, PlayerSnapshot};
+use activity::{build_activity, start_ms, PlayerSnapshot};
 use ipc::{DiscordConnection, IpcError};
 use parking_lot::{Mutex, RwLock};
 use rusqlite::Connection;
@@ -72,6 +72,7 @@ async fn run_loop(
     let mut connection: Option<DiscordConnection> = None;
     let mut last_key: Option<(Option<PathBuf>, bool)> = None;
     let mut last_app_id: Option<String> = None;
+    let mut last_start: u64 = 0;
     let mut backoff_ms: u64 = 1000;
 
     loop {
@@ -117,8 +118,11 @@ async fn run_loop(
 
         let snapshot = snapshot_player(&audio, &db);
         let key = (snapshot.path.clone(), snapshot.playing);
+        // The start time only moves if the user seeks (or changes speed).
+        let start = start_ms(&snapshot);
+        let seeked = snapshot.playing && start.abs_diff(last_start) > 2000;
         let should_update = match &last_key {
-            Some(k) => k != &key,
+            Some(k) => k != &key || seeked,
             None => true,
         };
 
@@ -126,7 +130,10 @@ async fn run_loop(
             if let Some(conn) = connection.as_mut() {
                 let result = apply_presence(conn, &snapshot, &cfg).await;
                 match result {
-                    Ok(()) => last_key = Some(key),
+                    Ok(()) => {
+                        last_key = Some(key);
+                        last_start = start;
+                    }
                     Err(e) => {
                         connection = None;
                         last_key = None;
@@ -175,27 +182,31 @@ fn snapshot_player(
     };
     let playing = engine.is_playing();
     let position_ms = engine.position().as_millis() as u64;
+    let speed = engine.speed();
     drop(engine);
 
     let conn = db.lock();
-    let (title, artist, album) = conn
+    let (title, artist, album, duration_ms) = conn
         .query_row(
-            "SELECT title, artist, album FROM tracks WHERE path = ?1",
+            "SELECT title, artist, album, duration_ms FROM tracks WHERE path = ?1",
             [path.to_string_lossy().as_ref()],
             |r| {
                 Ok((
                     r.get::<_, Option<String>>(0)?,
                     r.get::<_, Option<String>>(1)?,
                     r.get::<_, Option<String>>(2)?,
+                    r.get::<_, Option<i64>>(3)?.map(|d| d.max(0) as u64),
                 ))
             },
         )
-        .unwrap_or((None, None, None));
+        .unwrap_or((None, None, None, None));
 
     PlayerSnapshot {
         path: Some(path),
         playing,
         position_ms,
+        duration_ms,
+        speed,
         title,
         artist,
         album,
