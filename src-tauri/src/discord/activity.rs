@@ -9,6 +9,7 @@ pub struct PlayerSnapshot {
     pub position_ms: u64,
     pub duration_ms: Option<u64>,
     pub speed: f32,
+    pub cover_url: Option<String>,
     pub title: Option<String>,
     pub artist: Option<String>,
     pub album: Option<String>,
@@ -22,6 +23,7 @@ impl PlayerSnapshot {
             position_ms: 0,
             duration_ms: None,
             speed: 1.0,
+            cover_url: None,
             title: None,
             artist: None,
             album: None,
@@ -75,9 +77,14 @@ pub fn build_activity(snapshot: &PlayerSnapshot, cfg: &DiscordConfig) -> Option<
         activity.insert("timestamps".into(), Value::Object(timestamps));
     }
 
-    if !cfg.large_image_key.trim().is_empty() {
+    // Per-track cover first, the static asset from the settings as fallback.
+    let image = snapshot
+        .cover_url
+        .as_deref()
+        .unwrap_or(cfg.large_image_key.trim());
+    if !image.is_empty() {
         let mut assets = serde_json::Map::new();
-        assets.insert("large_image".into(), json!(cfg.large_image_key));
+        assets.insert("large_image".into(), json!(image));
         if cfg.show_album {
             if let Some(album) = &snapshot.album {
                 assets.insert("large_text".into(), json!(album));

@@ -1,4 +1,5 @@
 mod activity;
+mod artwork;
 mod ipc;
 
 use crate::audio::AudioEngine;
@@ -73,6 +74,8 @@ async fn run_loop(
     let mut last_key: Option<(Option<PathBuf>, bool)> = None;
     let mut last_app_id: Option<String> = None;
     let mut last_start: u64 = 0;
+    // Looked up once per track: (path, cover URL).
+    let mut cover: (Option<PathBuf>, Option<String>) = (None, None);
     let mut backoff_ms: u64 = 1000;
 
     loop {
@@ -116,7 +119,7 @@ async fn run_loop(
             }
         }
 
-        let snapshot = snapshot_player(&audio, &db);
+        let mut snapshot = snapshot_player(&audio, &db);
         let key = (snapshot.path.clone(), snapshot.playing);
         // The start time only moves if the user seeks (or changes speed).
         let start = start_ms(&snapshot);
@@ -127,6 +130,11 @@ async fn run_loop(
         };
 
         if should_update {
+            if cover.0 != snapshot.path {
+                cover = (snapshot.path.clone(), find_cover(&db, &snapshot).await);
+            }
+            snapshot.cover_url = cover.1.clone();
+
             if let Some(conn) = connection.as_mut() {
                 let result = apply_presence(conn, &snapshot, &cfg).await;
                 match result {
@@ -147,6 +155,20 @@ async fn run_loop(
 
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
+}
+
+async fn find_cover(db: &Arc<Mutex<Connection>>, snapshot: &PlayerSnapshot) -> Option<String> {
+    let path = snapshot.path.as_ref()?;
+    // The lock is released at the end of this statement, before any network request.
+    let downloaded = artwork::downloaded_from(&db.lock(), &path.to_string_lossy());
+    if downloaded.is_some() {
+        return downloaded;
+    }
+    let title = match &snapshot.title {
+        Some(title) => title.clone(),
+        None => path.file_stem()?.to_string_lossy().into_owned(),
+    };
+    artwork::search(snapshot.artist.as_deref(), &title).await
 }
 
 async fn apply_presence(
@@ -207,6 +229,7 @@ fn snapshot_player(
         position_ms,
         duration_ms,
         speed,
+        cover_url: None,
         title,
         artist,
         album,
