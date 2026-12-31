@@ -75,12 +75,11 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: "Desktop Music Player ${{ github.ref_name }}"
           releaseBody: |
-            ## New Release - v1.8.0
+            ## New Release - v1.8.1
 
-            ## New Features:
-              - **Library:**
-                - Duplicate Watcher
-              - **Track Metadata Editor**
+            ## Changed Features:
+              - **Discord Rich Presence:**
+                - Switched to progress bar.
 
             ### Installation:
 
